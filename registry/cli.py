@@ -7,6 +7,7 @@
     python -m registry events <run_id>
     python -m registry budgets
     python -m registry serve
+    python -m registry compare --all
 """
 
 from __future__ import annotations
@@ -102,6 +103,33 @@ def cmd_budgets(args) -> int:
     return 0
 
 
+def cmd_compare(args) -> int:
+    import os
+
+    from .compare import SAMPLES, compare, to_markdown
+    from .spec import Policy
+
+    if args.all:
+        jobs = [(k, Path(v).read_text()) for k, v in SAMPLES.items()]
+    elif args.agent and (args.prompt or args.prompt_file):
+        prompt = (args.prompt + "\n\n" if args.prompt else "") + (
+            Path(args.prompt_file).read_text() if args.prompt_file else "")
+        jobs = [(args.agent, prompt)]
+    else:
+        print("give an agent with --prompt/--prompt-file, or --all", file=sys.stderr)
+        return 2
+    if "fake" not in args.backends and not os.environ.get("ANTHROPIC_API_KEY"):
+        print("note: real backends need ANTHROPIC_API_KEY (or an `ant auth login` profile)", file=sys.stderr)
+    policy = Policy.from_file(os.environ.get("REGISTRY_POLICY", "config/policy.yaml"))
+    results = compare(policy, Path(args.agents_dir), jobs, args.backends, Path(args.db_dir))
+    report = to_markdown(results)
+    print(report)
+    if args.out:
+        Path(args.out).write_text(report)
+        print(f"wrote {args.out}", file=sys.stderr)
+    return 0
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -139,6 +167,18 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("budgets", help="show each team's spend this month")
     p.set_defaults(func=cmd_budgets)
+
+    p = sub.add_parser("compare", help="run the same agent on several backends and compare")
+    p.add_argument("agent", nargs="?", help="team/name")
+    p.add_argument("--prompt")
+    p.add_argument("--prompt-file")
+    p.add_argument("--all", action="store_true", help="run both sample agents with their sample inputs")
+    p.add_argument("--backends", nargs="+", default=["managed-agents", "self-hosted"],
+                   choices=["managed-agents", "self-hosted", "fake"])
+    p.add_argument("--agents-dir", default="agents")
+    p.add_argument("--db-dir", default=".compare")
+    p.add_argument("--out", help="also write the markdown report to this file")
+    p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("serve", help="start the HTTP API and dashboard")
     p.add_argument("--host", default="127.0.0.1")

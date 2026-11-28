@@ -28,7 +28,7 @@ def test_register_rejects_policy_violation(platform):
 
 def test_register_dir(platform):
     results = platform.register_dir(ROOT / "agents")
-    assert [r.key for _, r in results] == ["sre/log-triage"]
+    assert [r.key for _, r in results] == ["growth/weekly-metrics", "sre/log-triage"]
 
 
 def test_run_end_to_end(platform, sample_spec):

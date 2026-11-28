@@ -52,7 +52,7 @@ def month_start(now: datetime | None = None) -> str:
 
 
 def backend_from_env() -> Backend:
-    """REGISTRY_BACKEND=managed-agents|fake. Defaults to the real backend
+    """REGISTRY_BACKEND=managed-agents|self-hosted|fake. Defaults to the real backend
     when an API key is present, otherwise the offline fake."""
     choice = os.environ.get("REGISTRY_BACKEND")
     if choice is None:
@@ -61,6 +61,10 @@ def backend_from_env() -> Backend:
         return FakeBackend()
     if choice == "managed-agents":
         return ManagedAgentsBackend()
+    if choice == "self-hosted":
+        from .selfhosted import SelfHostedBackend
+
+        return SelfHostedBackend()
     raise ValueError(f"unknown REGISTRY_BACKEND '{choice}'")
 
 

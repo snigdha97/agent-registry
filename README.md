@@ -2,7 +2,7 @@
 
 A small sample of an **internal agent platform**: one central service where any team can register an agent and run it, without building its own infrastructure. A platform team owns the rules, the budgets and the logs. Agents run on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview), so nobody has to host an agent loop or a sandbox.
 
-It shows three things a platform team usually has to answer for:
+It shows three things a platform team usually has to answer for, and then compares running the same agents on Managed Agents against a self-hosted runtime ([docs/managed-vs-self-hosted.md](docs/managed-vs-self-hosted.md)).
 
 | Concern | How the sample handles it |
 |---|---|
@@ -57,13 +57,17 @@ flowchart LR
 
 ```
 config/policy.yaml          platform rules + team budgets (owned by the platform team)
-agents/sre/log-triage.yaml  sample team agent
-examples/                   a sample incident log and a spec that fails policy
+agents/sre/log-triage.yaml         sample agent: incident log triage (Claude Opus 5.5)
+agents/growth/weekly-metrics.yaml  sample agent: metrics CSV summary (Claude Sonnet 5.5)
+examples/                          sample inputs and a spec that fails policy
+docs/managed-vs-self-hosted.md     comparison of the two runtimes
 registry/
   spec.py                   AgentSpec and Policy models
   policy.py                 validation + Managed Agents payload translation
   service.py                register, budgets, launch/execute runs
   backends.py               ManagedAgentsBackend (real SDK) and FakeBackend (offline)
+  selfhosted.py             SelfHostedBackend: own agent loop + local sandbox
+  compare.py                run the same agents on several backends
   store.py                  SQLite store
   api.py                    FastAPI app + HTML dashboard
   cli.py                    `python -m registry ...`
@@ -94,11 +98,21 @@ python -m registry apply
 python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
 ```
 
-When a key is present the real backend is used by default; force either with `REGISTRY_BACKEND=managed-agents|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
+When a key is present the real backend is used by default; choose one with `REGISTRY_BACKEND=managed-agents|self-hosted|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
 
 The first run creates one shared environment (`agent-platform-shared`, `limited` networking) and reuses it after that. Each session prints in the Console under **Managed Agents > Sessions**, tagged with the team, agent and run id in its metadata.
 
 Cost notes: Managed Agents is in beta, bills session runtime on top of tokens, and keeps session history until it is deleted. The sample agent's cap is $0.50 per run.
+
+## Managed Agents vs self-hosted
+
+`REGISTRY_BACKEND=self-hosted` runs the same specs with our own agent loop on the Messages API and a per-session local sandbox (`REGISTRY_SANDBOX=docker` for `docker run --network none`). To run both sample agents on both runtimes and get a side-by-side table:
+
+```bash
+python -m registry compare --all --out comparison.md
+```
+
+See [docs/managed-vs-self-hosted.md](docs/managed-vs-self-hosted.md) for what each side owns, cost, latency and control.
 
 ## HTTP API
 
