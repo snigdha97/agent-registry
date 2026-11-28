@@ -1,0 +1,25 @@
+2026-11-20T14:01:58Z INFO  checkout-api  request_id=a81f GET /health 200 3ms
+2026-11-20T14:02:03Z INFO  checkout-api  request_id=a820 POST /orders 201 88ms
+2026-11-20T14:02:10Z INFO  deploy        rollout started service=payments-gateway version=v2.41.0
+2026-11-20T14:02:41Z INFO  deploy        rollout complete service=payments-gateway version=v2.41.0 replicas=6/6
+2026-11-20T14:02:44Z WARN  payments-gw   config key PAYMENT_PROVIDER_TIMEOUT_MS missing, defaulting to 500
+2026-11-20T14:02:52Z ERROR payments-gw   request_id=a829 provider call timed out after 500ms provider=stripe
+2026-11-20T14:02:52Z ERROR checkout-api  request_id=a829 POST /orders 502 512ms upstream=payments-gw
+2026-11-20T14:02:58Z ERROR payments-gw   request_id=a82c provider call timed out after 500ms provider=stripe
+2026-11-20T14:02:58Z ERROR checkout-api  request_id=a82c POST /orders 502 509ms upstream=payments-gw
+2026-11-20T14:03:04Z INFO  checkout-api  request_id=a82d POST /orders 201 431ms
+2026-11-20T14:03:09Z ERROR payments-gw   request_id=a82f provider call timed out after 500ms provider=stripe
+2026-11-20T14:03:09Z ERROR checkout-api  request_id=a82f POST /orders 502 506ms upstream=payments-gw
+2026-11-20T14:03:15Z WARN  checkout-api  error rate 41% over 60s on POST /orders (threshold 5%)
+2026-11-20T14:03:16Z INFO  pager         alert fired: CheckoutOrdersErrorRate severity=page
+2026-11-20T14:03:22Z ERROR payments-gw   request_id=a833 provider call timed out after 500ms provider=stripe
+2026-11-20T14:03:22Z ERROR checkout-api  request_id=a833 POST /orders 502 503ms upstream=payments-gw
+2026-11-20T14:03:30Z INFO  checkout-api  request_id=a835 GET /cart 200 12ms
+2026-11-20T14:03:41Z ERROR payments-gw   request_id=a838 provider call timed out after 500ms provider=stripe
+2026-11-20T14:03:41Z ERROR checkout-api  request_id=a838 POST /orders 502 507ms upstream=payments-gw
+2026-11-20T14:04:02Z INFO  deploy        rollback started service=payments-gateway version=v2.40.3
+2026-11-20T14:04:30Z INFO  deploy        rollback complete service=payments-gateway version=v2.40.3 replicas=6/6
+2026-11-20T14:04:36Z INFO  checkout-api  request_id=a841 POST /orders 201 702ms
+2026-11-20T14:04:44Z INFO  checkout-api  request_id=a843 POST /orders 201 655ms
+2026-11-20T14:05:15Z INFO  checkout-api  error rate 0% over 60s on POST /orders
+2026-11-20T14:05:16Z INFO  pager         alert resolved: CheckoutOrdersErrorRate

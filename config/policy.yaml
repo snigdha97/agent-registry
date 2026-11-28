@@ -1,0 +1,43 @@
+# Platform policy: the rules every team's agent must pass before it is
+# created on Claude Managed Agents. Owned by the platform team; changes go
+# through code review like any other infra change.
+
+# Models teams may choose from.
+allowed_models:
+  - claude-opus-5-5
+  - claude-sonnet-5-5
+  - claude-haiku-5-5
+
+# Built-in Managed Agents tools (agent_toolset_20260401) teams may enable.
+# web_search / web_fetch are deliberately absent: they need a platform review.
+allowed_tools: [bash, read, write, edit, glob, grep]
+
+# MCP servers must live on one of these hosts (exact match or *.suffix).
+allowed_mcp_hosts:
+  - mcp.linear.app
+  - "*.internal.example.com"
+
+limits:
+  max_system_prompt_chars: 20000
+  max_mcp_servers: 5
+  # Hard ceiling on any single run, whatever the agent asks for.
+  max_run_budget_usd: 5.00
+  # Used when an agent spec does not set run_budget_usd.
+  default_run_budget_usd: 1.00
+  # Runs that go past this are interrupted by the launcher.
+  max_run_minutes: 30
+
+# One shared sandbox environment for every run on the platform.
+environment:
+  name: agent-platform-shared
+  networking:
+    type: limited
+    allow_package_managers: true
+    allow_mcp_servers: true
+
+# Teams that may register agents, with their monthly spend cap.
+teams:
+  sre:
+    monthly_budget_usd: 50.00
+  growth:
+    monthly_budget_usd: 20.00
