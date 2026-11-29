@@ -118,8 +118,12 @@ def cmd_compare(args) -> int:
     else:
         print("give an agent with --prompt/--prompt-file, or --all", file=sys.stderr)
         return 2
-    if "fake" not in args.backends and not os.environ.get("ANTHROPIC_API_KEY"):
-        print("note: real backends need ANTHROPIC_API_KEY (or an `ant auth login` profile)", file=sys.stderr)
+    from .service import has_claude_credentials
+
+    if "fake" not in args.backends and not has_claude_credentials():
+        print("error: real backends need Claude credentials: run `ant auth login` or set ANTHROPIC_API_KEY",
+              file=sys.stderr)
+        return 2
     policy = Policy.from_file(os.environ.get("REGISTRY_POLICY", "config/policy.yaml"))
     results = compare(policy, Path(args.agents_dir), jobs, args.backends, Path(args.db_dir))
     report = to_markdown(results)

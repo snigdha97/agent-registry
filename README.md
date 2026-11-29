@@ -88,17 +88,17 @@ python -m registry runs
 python -m registry events <run_id>
 ```
 
-With no `ANTHROPIC_API_KEY` set, the platform uses `FakeBackend`, which returns the same event shapes as Managed Agents and charges a flat 23 cents per run. Everything except the model's answer is real: policy, budgets, reservations, the run log and the API.
+With no Claude credentials available, the platform uses `FakeBackend`, which returns the same event shapes as Managed Agents and charges a flat 23 cents per run. Everything except the model's answer is real: policy, budgets, reservations, the run log and the API.
 
 ## Running against Claude Managed Agents
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...           # or: ant auth login
+ant auth login                                # or: export ANTHROPIC_API_KEY=sk-ant-...
 python -m registry apply
 python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
 ```
 
-When a key is present the real backend is used by default; choose one with `REGISTRY_BACKEND=managed-agents|self-hosted|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
+When credentials are available (an `ant auth login` profile, or `ANTHROPIC_API_KEY`), Managed Agents is used by default; choose one with `REGISTRY_BACKEND=managed-agents|self-hosted|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
 
 The first run creates one shared environment (`agent-platform-shared`, `limited` networking) and reuses it after that. Each session prints in the Console under **Managed Agents > Sessions**, tagged with the team, agent and run id in its metadata.
 

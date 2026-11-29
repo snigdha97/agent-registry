@@ -196,7 +196,7 @@ class FakeBackend:
             "[fake backend] Triage summary\n"
             f"Log lines by level: {levels}.\n"
             + (f"Earliest error: {first_error.strip()}\n" if first_error else "No ERROR lines found.\n")
-            + "Set ANTHROPIC_API_KEY and REGISTRY_BACKEND=managed-agents for a real run."
+            + "Run `ant auth login` (or set ANTHROPIC_API_KEY) for a real run."
         )
 
         def ev(etype: str, **fields) -> dict:
