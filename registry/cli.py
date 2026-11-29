@@ -1,0 +1,189 @@
+"""Command line for platform operators and teams.
+
+    python -m registry validate agents/sre/log-triage.yaml
+    python -m registry apply agents/
+    python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
+    python -m registry runs
+    python -m registry events <run_id>
+    python -m registry budgets
+    python -m registry serve
+    python -m registry compare --all
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .service import BudgetExceeded, NotFound, Platform, PolicyViolation
+from .spec import AgentSpec, cents_to_usd
+
+
+def _platform() -> Platform:
+    return Platform.from_env()
+
+
+def cmd_validate(args) -> int:
+    platform = _platform()
+    status = 0
+    for path in args.files:
+        spec = AgentSpec.from_file(path)
+        errors = platform.validate(spec)
+        if errors:
+            status = 1
+            print(f"REJECTED {path} ({spec.key})")
+            for err in errors:
+                print(f"  - {err}")
+        else:
+            print(f"OK       {path} ({spec.key})")
+    return status
+
+
+def cmd_apply(args) -> int:
+    platform = _platform()
+    status = 0
+    for path, result in platform.register_dir(args.directory):
+        if isinstance(result, PolicyViolation):
+            status = 1
+            print(f"REJECTED {path}")
+            for err in result.errors:
+                print(f"  - {err}")
+        else:
+            print(f"{result.action.upper():8} {result.key} -> {result.remote_id} (v{result.version})")
+    return status
+
+
+def cmd_run(args) -> int:
+    platform = _platform()
+    team, _, name = args.agent.partition("/")
+    prompt = args.prompt or ""
+    if args.prompt_file:
+        prompt = (prompt + "\n\n" if prompt else "") + Path(args.prompt_file).read_text()
+    if not prompt:
+        print("give --prompt and/or --prompt-file", file=sys.stderr)
+        return 2
+    try:
+        run = platform.launch(team, name, prompt)
+    except (NotFound, BudgetExceeded) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"run {run['id']}  session {run['session_id']}  status {run['status']}  "
+          f"cost {cents_to_usd(run['cost_cents'] or 0)} of {cents_to_usd(run['budget_cents'])} cap")
+    if run["output"]:
+        print("\n" + run["output"])
+    if run["error"]:
+        print(f"\nerror: {run['error']}", file=sys.stderr)
+    return 0 if run["status"] == "completed" else 1
+
+
+def cmd_runs(args) -> int:
+    for r in _platform().store.list_runs(args.team, args.limit):
+        print(f"{r['id']}  {r['team']}/{r['agent']:<16} {r['status']:<15} "
+              f"{cents_to_usd(r['cost_cents'] or 0):>7} / {cents_to_usd(r['budget_cents']):<7} {r['created_at']}")
+    return 0
+
+
+def cmd_events(args) -> int:
+    for e in _platform().store.list_events(args.run_id):
+        if args.json:
+            print(json.dumps(e["payload"]))
+        else:
+            print(f"{e['seq']:>4}  {e['type']}")
+    return 0
+
+
+def cmd_budgets(args) -> int:
+    platform = _platform()
+    for team in sorted(platform.policy.teams):
+        b = platform.team_budget(team)
+        print(f"{team:<10} spent {cents_to_usd(b['spent_cents']):>8}  reserved {cents_to_usd(b['reserved_cents']):>8}  "
+              f"remaining {cents_to_usd(b['remaining_cents']):>8} of {cents_to_usd(b['monthly_cents'])}")
+    return 0
+
+
+def cmd_compare(args) -> int:
+    import os
+
+    from .compare import SAMPLES, compare, to_markdown
+    from .spec import Policy
+
+    if args.all:
+        jobs = [(k, Path(v).read_text()) for k, v in SAMPLES.items()]
+    elif args.agent and (args.prompt or args.prompt_file):
+        prompt = (args.prompt + "\n\n" if args.prompt else "") + (
+            Path(args.prompt_file).read_text() if args.prompt_file else "")
+        jobs = [(args.agent, prompt)]
+    else:
+        print("give an agent with --prompt/--prompt-file, or --all", file=sys.stderr)
+        return 2
+    if "fake" not in args.backends and not os.environ.get("ANTHROPIC_API_KEY"):
+        print("note: real backends need ANTHROPIC_API_KEY (or an `ant auth login` profile)", file=sys.stderr)
+    policy = Policy.from_file(os.environ.get("REGISTRY_POLICY", "config/policy.yaml"))
+    results = compare(policy, Path(args.agents_dir), jobs, args.backends, Path(args.db_dir))
+    report = to_markdown(results)
+    print(report)
+    if args.out:
+        Path(args.out).write_text(report)
+        print(f"wrote {args.out}", file=sys.stderr)
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    uvicorn.run("registry.api:create_app", factory=True, host=args.host, port=args.port)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="registry", description="Internal agent platform on Claude Managed Agents")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("validate", help="check agent specs against platform policy")
+    p.add_argument("files", nargs="+")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("apply", help="validate and register every spec in a directory")
+    p.add_argument("directory", nargs="?", default="agents")
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("run", help="run a registered agent and wait for the result")
+    p.add_argument("agent", help="team/name")
+    p.add_argument("--prompt")
+    p.add_argument("--prompt-file")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("runs", help="list recent runs")
+    p.add_argument("--team")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=cmd_runs)
+
+    p = sub.add_parser("events", help="show the event log for a run")
+    p.add_argument("run_id")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_events)
+
+    p = sub.add_parser("budgets", help="show each team's spend this month")
+    p.set_defaults(func=cmd_budgets)
+
+    p = sub.add_parser("compare", help="run the same agent on several backends and compare")
+    p.add_argument("agent", nargs="?", help="team/name")
+    p.add_argument("--prompt")
+    p.add_argument("--prompt-file")
+    p.add_argument("--all", action="store_true", help="run both sample agents with their sample inputs")
+    p.add_argument("--backends", nargs="+", default=["managed-agents", "self-hosted"],
+                   choices=["managed-agents", "self-hosted", "fake"])
+    p.add_argument("--agents-dir", default="agents")
+    p.add_argument("--db-dir", default=".compare")
+    p.add_argument("--out", help="also write the markdown report to this file")
+    p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("serve", help="start the HTTP API and dashboard")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(func=cmd_serve)
+
+    args = parser.parse_args(argv)
+    return args.func(args)

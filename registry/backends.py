@@ -1,0 +1,232 @@
+"""Backends that talk to Claude Managed Agents.
+
+`ManagedAgentsBackend` uses the real API via the Anthropic Python SDK.
+`FakeBackend` mimics the same calls and event stream in memory, so the whole
+platform (policy, budgets, run log, API) can be demoed and tested with no
+API key and no spend.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+import time
+import uuid
+from typing import Callable, Protocol
+
+EventSink = Callable[[dict], None]
+
+
+class Backend(Protocol):
+    name: str
+
+    def ensure_environment(self, name: str, networking: dict) -> str: ...
+    def create_agent(self, payload: dict) -> tuple[str, int]: ...
+    def update_agent(self, agent_id: str, payload: dict) -> tuple[str, int]: ...
+    def start_session(self, agent_id: str, version: int, environment_id: str, budget_cents: int,
+                      title: str, metadata: dict[str, str]) -> str: ...
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str: ...
+    def list_events(self, session_id: str) -> list[dict]: ...
+    def session_cost(self, session_id: str) -> tuple[int, dict]: ...
+
+
+def _budget(cents: int) -> dict:
+    # Managed Agents takes the cap in minor units (cents) as an integer string.
+    return {"type": "limit", "max_list_cost": {"amount": str(cents), "currency": "USD"}}
+
+
+class ManagedAgentsBackend:
+    """Real backend. Credentials come from the environment (ANTHROPIC_API_KEY
+    or an `ant auth login` profile), never from code or config files."""
+
+    name = "managed-agents"
+
+    def __init__(self, client=None):
+        if client is None:
+            import anthropic
+
+            client = anthropic.Anthropic()
+        self.client = client
+
+    def ensure_environment(self, name: str, networking: dict) -> str:
+        env = self.client.beta.environments.create(
+            name=name, config={"type": "cloud", "networking": networking}
+        )
+        return env.id
+
+    def create_agent(self, payload: dict) -> tuple[str, int]:
+        agent = self.client.beta.agents.create(**payload)
+        return agent.id, agent.version
+
+    def update_agent(self, agent_id: str, payload: dict) -> tuple[str, int]:
+        # Update in place: Managed Agents bumps the version only if something
+        # changed, and running sessions stay pinned to the version they began on.
+        agent = self.client.beta.agents.update(agent_id, **payload)
+        return agent.id, agent.version
+
+    def start_session(self, agent_id, version, environment_id, budget_cents, title, metadata) -> str:
+        session = self.client.beta.sessions.create(
+            agent={"type": "agent", "id": agent_id, "version": version},
+            environment_id=environment_id,
+            title=title,
+            metadata=metadata,
+            budget=_budget(budget_cents),
+        )
+        return session.id
+
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str:
+        sessions = self.client.beta.sessions
+        deadline = time.monotonic() + max_seconds
+        interrupted = False
+
+        # Stream first, then send, so no early events are missed.
+        with sessions.events.stream(session_id=session_id) as stream:
+            sessions.events.send(
+                session_id=session_id,
+                events=[{"type": "user.message", "content": [{"type": "text", "text": prompt}]}],
+            )
+            for event in stream:
+                data = event.model_dump(mode="json", exclude_none=True)
+                on_event(data)
+                etype = data.get("type")
+
+                if etype in ("agent.tool_use", "agent.mcp_tool_use") and data.get("evaluated_permission") == "ask":
+                    # Runs are unattended, so calls that need a human are denied.
+                    sessions.events.send(
+                        session_id=session_id,
+                        events=[{
+                            "type": "user.tool_confirmation",
+                            "tool_use_id": data["id"],
+                            "result": "deny",
+                            "deny_message": "This platform runs agents unattended; this call needs human approval.",
+                        }],
+                    )
+                elif etype == "agent.custom_tool_use":
+                    sessions.events.send(
+                        session_id=session_id,
+                        events=[{
+                            "type": "user.custom_tool_result",
+                            "custom_tool_use_id": data["id"],
+                            "content": [{"type": "text", "text": "Error: custom tools are not supported on this platform."}],
+                        }],
+                    )
+                elif etype == "session.status_idle":
+                    reason = (data.get("stop_reason") or {}).get("type", "end_turn")
+                    if reason != "requires_action":
+                        return "interrupted" if interrupted else reason
+                elif etype == "session.status_terminated":
+                    return "terminated"
+
+                if not interrupted and time.monotonic() > deadline:
+                    sessions.events.send(session_id=session_id, events=[{"type": "user.interrupt"}])
+                    interrupted = True
+        return "stream_closed"
+
+    def list_events(self, session_id: str) -> list[dict]:
+        return [
+            e.model_dump(mode="json", exclude_none=True)
+            for e in self.client.beta.sessions.events.list(session_id=session_id)
+        ]
+
+    def session_cost(self, session_id: str) -> tuple[int, dict]:
+        session = self.client.beta.sessions.retrieve(session_id=session_id)
+        usage = session.usage.model_dump(mode="json", exclude_none=True) if session.usage else {}
+        amount = (usage.get("list_cost") or {}).get("amount", "0")
+        return int(amount), usage
+
+
+class FakeBackend:
+    """In-memory stand-in with the same event shapes as Managed Agents.
+
+    It "triages" by counting log levels in the prompt, so the sample agent
+    produces a plausible answer offline. Every run costs FAKE_RUN_COST_CENTS
+    unless the session cap is lower, in which case it stops with
+    `budget_reached` like the real platform does.
+    """
+
+    name = "fake"
+    FAKE_RUN_COST_CENTS = 23
+
+    def __init__(self):
+        self._ids = itertools.count(1)
+        self.agents: dict[str, dict] = {}
+        self.sessions: dict[str, dict] = {}
+        self.environments: dict[str, dict] = {}
+
+    def _id(self, prefix: str) -> str:
+        return f"{prefix}_fake{next(self._ids):04d}"
+
+    def ensure_environment(self, name: str, networking: dict) -> str:
+        env_id = self._id("env")
+        self.environments[env_id] = {"name": name, "networking": networking}
+        return env_id
+
+    def create_agent(self, payload: dict) -> tuple[str, int]:
+        agent_id = self._id("agent")
+        self.agents[agent_id] = {"payload": payload, "version": 1}
+        return agent_id, 1
+
+    def update_agent(self, agent_id: str, payload: dict) -> tuple[str, int]:
+        agent = self.agents[agent_id]
+        if agent["payload"] != payload:
+            agent["payload"] = payload
+            agent["version"] += 1
+        return agent_id, agent["version"]
+
+    def start_session(self, agent_id, version, environment_id, budget_cents, title, metadata) -> str:
+        # No existence check: the fake is in-memory, so agents registered by an
+        # earlier CLI process are not here. The real API does check.
+        session_id = self._id("sesn")
+        self.sessions[session_id] = {
+            "agent_id": agent_id, "version": version, "environment_id": environment_id,
+            "budget": _budget(budget_cents), "title": title, "metadata": metadata,
+            "events": [], "cost": 0,
+        }
+        return session_id
+
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str:
+        s = self.sessions[session_id]
+        cap = int(s["budget"]["max_list_cost"]["amount"])
+        cost = min(self.FAKE_RUN_COST_CENTS, cap)
+        stop = "budget_reached" if cap < self.FAKE_RUN_COST_CENTS else "end_turn"
+
+        levels = {lvl: len(re.findall(rf"\b{lvl}\b", prompt)) for lvl in ("ERROR", "WARN", "INFO")}
+        first_error = next((ln for ln in prompt.splitlines() if " ERROR " in ln), None)
+        reply = (
+            "[fake backend] Triage summary\n"
+            f"Log lines by level: {levels}.\n"
+            + (f"Earliest error: {first_error.strip()}\n" if first_error else "No ERROR lines found.\n")
+            + "Set ANTHROPIC_API_KEY and REGISTRY_BACKEND=managed-agents for a real run."
+        )
+
+        def ev(etype: str, **fields) -> dict:
+            e = {"id": f"sevt_{uuid.uuid4().hex[:12]}", "type": etype,
+                 "processed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **fields}
+            s["events"].append(e)
+            on_event(e)
+            return e
+
+        ev("user.message", content=[{"type": "text", "text": prompt[:200]}])
+        ev("session.status_running")
+        ev("span.model_request_start")
+        tool = ev("agent.tool_use", name="bash", input={"command": "grep -c ERROR incident.log"},
+                  evaluated_permission="allow")
+        ev("agent.tool_result", tool_use_id=tool["id"],
+           content=[{"type": "text", "text": str(levels["ERROR"])}])
+        ev("span.model_request_end", is_error=False,
+           model_usage={"input_tokens": 1800, "output_tokens": 240,
+                        "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
+        if stop == "end_turn":
+            ev("agent.message", content=[{"type": "text", "text": reply}])
+        s["cost"] = cost
+        ev("session.usage", list_cost={"amount": str(cost), "currency": "USD"})
+        ev("session.status_idle", stop_reason={"type": stop})
+        return stop
+
+    def list_events(self, session_id: str) -> list[dict]:
+        return list(self.sessions[session_id]["events"])
+
+    def session_cost(self, session_id: str) -> tuple[int, dict]:
+        cost = self.sessions[session_id]["cost"]
+        return cost, {"input_tokens": 1800, "output_tokens": 240,
+                      "list_cost": {"amount": str(cost), "currency": "USD"}}

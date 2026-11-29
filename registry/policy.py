@@ -1,0 +1,120 @@
+"""Platform rules that every agent spec must pass, and translation to the
+Managed Agents agent payload.
+
+Validation returns *all* violations at once so a team can fix their spec in
+one pass instead of playing whack-a-mole.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import urlparse
+
+from .spec import AgentSpec, Policy, usd_to_cents
+
+ALL_TOOLSET_TOOLS = ["bash", "read", "write", "edit", "glob", "grep", "web_fetch", "web_search"]
+SLUG = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
+
+
+def _host_allowed(host: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        if pattern.startswith("*.") and host.endswith(pattern[1:]):
+            return True
+        if host == pattern:
+            return True
+    return False
+
+
+def validate(spec: AgentSpec, policy: Policy) -> list[str]:
+    errors: list[str] = []
+
+    if not SLUG.match(spec.name):
+        errors.append(f"name '{spec.name}' must be a lowercase slug (a-z, 0-9, '-')")
+    if spec.team not in policy.teams:
+        errors.append(f"team '{spec.team}' is not onboarded (known teams: {', '.join(sorted(policy.teams))})")
+    if spec.model not in policy.allowed_models:
+        errors.append(f"model '{spec.model}' is not allowed (allowed: {', '.join(policy.allowed_models)})")
+
+    for tool in spec.tools:
+        if tool not in ALL_TOOLSET_TOOLS:
+            errors.append(f"tool '{tool}' does not exist in the Managed Agents toolset")
+        elif tool not in policy.allowed_tools:
+            errors.append(f"tool '{tool}' needs a platform review before teams can enable it")
+
+    if not spec.system.strip():
+        errors.append("system prompt is required")
+    elif len(spec.system) > policy.limits.max_system_prompt_chars:
+        errors.append(
+            f"system prompt is {len(spec.system)} chars (max {policy.limits.max_system_prompt_chars})"
+        )
+
+    if len(spec.mcp_servers) > policy.limits.max_mcp_servers:
+        errors.append(f"too many MCP servers ({len(spec.mcp_servers)}, max {policy.limits.max_mcp_servers})")
+    seen: set[str] = set()
+    for server in spec.mcp_servers:
+        if server.name in seen:
+            errors.append(f"MCP server name '{server.name}' is used twice")
+        seen.add(server.name)
+        parsed = urlparse(server.url)
+        if parsed.scheme != "https":
+            errors.append(f"MCP server '{server.name}' must use https")
+        if not _host_allowed(parsed.hostname or "", policy.allowed_mcp_hosts):
+            errors.append(f"MCP server host '{parsed.hostname}' is not on the platform allowlist")
+
+    if spec.run_budget_usd is not None:
+        if spec.run_budget_usd <= 0:
+            errors.append("run_budget_usd must be greater than 0")
+        elif spec.run_budget_usd > policy.limits.max_run_budget_usd:
+            errors.append(
+                f"run_budget_usd {spec.run_budget_usd} exceeds the platform max of {policy.limits.max_run_budget_usd}"
+            )
+
+    return errors
+
+
+def run_budget_cents(spec: AgentSpec, policy: Policy) -> int:
+    value = spec.run_budget_usd if spec.run_budget_usd is not None else policy.limits.default_run_budget_usd
+    return min(usd_to_cents(value), usd_to_cents(policy.limits.max_run_budget_usd))
+
+
+def to_agent_payload(spec: AgentSpec) -> dict:
+    """Build the body for client.beta.agents.create / update.
+
+    Platform defaults applied to every agent:
+    - Every toolset tool not requested is explicitly disabled (including web
+      tools), so a bare toolset can never silently turn everything on.
+    - Built-in tools use the `auto` permission policy: the server runs safe
+      calls, denies high-risk ones, and pauses on the rest (the launcher
+      denies paused calls because runs are unattended).
+    - MCP toolsets keep `always_ask`, so third-party calls are never
+      auto-approved; the launcher denies them unless a human is in the loop.
+    """
+    model: dict = {"id": spec.model}
+    if spec.effort:
+        model["effort"] = spec.effort
+
+    tools: list[dict] = [
+        {
+            "type": "agent_toolset_20260401",
+            "default_config": {"enabled": False, "permission_policy": {"type": "auto"}},
+            "configs": [{"name": t, "enabled": t in spec.tools} for t in ALL_TOOLSET_TOOLS],
+        }
+    ]
+    for server in spec.mcp_servers:
+        tools.append(
+            {
+                "type": "mcp_toolset",
+                "mcp_server_name": server.name,
+                "default_config": {"permission_policy": {"type": "always_ask"}},
+            }
+        )
+
+    return {
+        "name": f"{spec.team}--{spec.name}",
+        "description": spec.description or None,
+        "model": model,
+        "system": spec.system,
+        "tools": tools,
+        "mcp_servers": [{"type": "url", "name": s.name, "url": s.url} for s in spec.mcp_servers],
+        "metadata": {"team": spec.team, "registry": "agent-registry", "spec_hash": spec.spec_hash()},
+    }

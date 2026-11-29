@@ -1,0 +1,11 @@
+# An agent spec that breaks platform policy, to show what teams see when
+# a submission is rejected. Try: python -m registry validate examples/rejected-agent.yaml
+name: Growth Scraper
+team: marketing
+model: claude-opus-4-1
+tools: [bash, web_search]
+run_budget_usd: 25
+mcp_servers:
+  - name: crm
+    url: https://crm.vendor-unknown.io/mcp
+system: Scrape competitor pricing pages every hour.
