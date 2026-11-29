@@ -1,0 +1,27 @@
+diff --git a/requirements.txt b/requirements.txt
+index 1b2c3d4..5e6f7a8 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,9 +1,9 @@
+-fastapi==0.110.3
++fastapi==0.115.6
+ gunicorn==22.0.0
+-pydantic==1.10.15
++pydantic==2.10.4
+-requests==2.31.0
++requests==2.32.3
+-sqlalchemy==2.0.29
++sqlalchemy==2.0.36
+-urllib3==1.26.18
++urllib3==2.2.3
+ uvicorn==0.29.0
+
+Changelog excerpts included by the bot:
+
+pydantic 2.0: Major rewrite. `.dict()` and `.json()` are deprecated in favour of `.model_dump()` and
+`.model_dump_json()`. `@validator` is replaced by `@field_validator`. `Config` classes become `model_config`.
+urllib3 2.0: Drops support for OpenSSL older than 1.1.1. Removes `urllib3.contrib.pyopenssl` default injection.
+`HTTPResponse.getheaders()` removed. Default `ssl_minimum_version` is TLS 1.2.
+fastapi 0.115: Requires pydantic>=1.7.4; adds support for pydantic v2 models in query parameter models.
+requests 2.32: Security fix (CVE-2024-35195): a Session whose first request to a host used verify=False no
+longer keeps skipping certificate checks for later requests to that host.
