@@ -51,12 +51,33 @@ def month_start(now: datetime | None = None) -> str:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
 
 
+def anthropic_config_dir() -> Path:
+    if os.environ.get("ANTHROPIC_CONFIG_DIR"):
+        return Path(os.environ["ANTHROPIC_CONFIG_DIR"])
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        return Path(os.environ["APPDATA"]) / "Anthropic"
+    return Path.home() / ".config" / "anthropic"
+
+
+def has_claude_credentials() -> bool:
+    """True if the Anthropic SDK will find credentials: an API key or token in
+    the environment, workload identity federation, or a profile saved by
+    `ant auth login` (which the SDK reads from disk with no env var set)."""
+    if any(os.environ.get(v) for v in (
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+    )):
+        return True
+    creds = anthropic_config_dir() / "credentials"
+    return creds.is_dir() and any(creds.glob("*.json"))
+
+
 def backend_from_env() -> Backend:
-    """REGISTRY_BACKEND=managed-agents|self-hosted|fake. Defaults to the real backend
-    when an API key is present, otherwise the offline fake."""
+    """REGISTRY_BACKEND=managed-agents|self-hosted|fake. Defaults to Managed
+    Agents when Claude credentials are available (API key or `ant auth
+    login`), otherwise the offline fake."""
     choice = os.environ.get("REGISTRY_BACKEND")
     if choice is None:
-        choice = "managed-agents" if os.environ.get("ANTHROPIC_API_KEY") else "fake"
+        choice = "managed-agents" if has_claude_credentials() else "fake"
     if choice == "fake":
         return FakeBackend()
     if choice == "managed-agents":

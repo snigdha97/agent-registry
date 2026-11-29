@@ -14,7 +14,7 @@ Both take the identical agent payload and emit events in the same shapes, so eve
 ## Try it
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
+ant auth login        # or: export ANTHROPIC_API_KEY=sk-ant-...
 python -m registry compare --all --out comparison.md
 ```
 
