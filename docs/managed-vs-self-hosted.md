@@ -58,6 +58,29 @@ What the numbers suggest, with the caveat that this is a single run each:
 
 Run it several times before drawing conclusions; per-run variance is large.
 
+## Engineering agents, measured (2026-12-02)
+
+One run of each engineering agent on each runtime, same Mac, via `python -m registry compare <agent> --prompt-file <sample>`:
+
+| Agent | Backend | Wall time | First action | Model requests | Tool calls | Tokens in / out | Cost |
+|---|---|---|---|---|---|---|---|
+| eng/code-review | managed-agents | 35.2s | 2.9s | 3 | 4 | 23,323 / 3,031 | $0.11 |
+| eng/code-review | self-hosted | 23.3s | 7.8s | 2 | 1 | 4,201 / 2,359 | $0.06 |
+| eng/ci-failure-triage | managed-agents | 7.6s | 2.7s | 2 | 1 | 16,271 / 659 | $0.03 |
+| eng/ci-failure-triage | self-hosted | 7.1s | 7.1s | 1 | 0 | 2,539 / 878 | $0.02 |
+| eng/dependency-upgrade-review | managed-agents | 13.6s | 13.5s | 2 | 0 | 11,346 / 1,784 | $0.03 |
+| eng/dependency-upgrade-review | self-hosted | 13.1s | 2.2s | 2 | 1 | 3,177 / 1,895 | $0.02 |
+
+Totals: $0.17 on Managed Agents, $0.10 self-hosted (estimated from list prices), against $3.60 of caps.
+
+What these runs showed:
+
+- **Same findings on both runtimes.** Code review: both caught the hard-coded live key, the SQL injection, the plan update that is never committed, the swallowed errors and the missing authorization check, and both returned "Request changes". Both confirmed the injection and the uncommitted write by running code against a scratch SQLite database. CI triage: both traced the two date failures to the removed `BILLING_TZ` variable and showed the one-day arithmetic. Dependencies: both rated pydantic high risk and proposed the same three-PR split. The one rating difference: self-hosted called the urllib3 major bump medium risk, Managed Agents called it high.
+- **Managed Agents again sent 4x to 6x more input tokens**, consistent with the first run. Output tokens were similar. On short tasks that is most of the cost gap.
+- **The earlier "first action is slower on Managed Agents" did not hold.** It was faster for code review and CI triage and slower for the dependency review (where the first action was the final answer, after no tool calls). Treat first-action time as noise at this sample size.
+- **Agents used tools differently per runtime.** On Managed Agents the code reviewer made 4 tool calls; self-hosted made 1. The CI triager used no tools self-hosted. Neither choice changed the answer here.
+- **The local sandbox did not contain bash.** Two self-hosted runs wrote scripts to `/tmp` on the host (a throwaway SQLite test and a version parser) instead of their session folder. They were harmless, but it shows the point in "Who owns what": the file tools are confined, bash in local mode is not. On Managed Agents the same commands ran in Anthropic's container.
+
 ## Cost
 
 Both pay the same per-token list prices for the model. The differences:
