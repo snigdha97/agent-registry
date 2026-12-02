@@ -37,6 +37,27 @@ You can also pick one backend for normal use: `REGISTRY_BACKEND=self-hosted pyth
 | **Scaling** | Anthropic schedules sessions and containers | One process per run on our host | Queues, workers, autoscaling, and keeping long-lived streams alive |
 | **Uptime and on-call** | Anthropic's | Yours | Paging, upgrades, capacity |
 
+## First measured run (2026-11-28)
+
+One run of each agent on each runtime, from a MacBook, via `python -m registry compare --all`:
+
+| Agent | Backend | Wall time | First action | Model requests | Tool calls | Tokens in / out | Cost |
+|---|---|---|---|---|---|---|---|
+| sre/log-triage | managed-agents | 21.9s | 12.7s | 2 | 2 | 17,014 / 2,299 | $0.10 |
+| sre/log-triage | self-hosted | 20.0s | 9.3s | 3 | 2 | 9,598 / 2,268 | $0.07 |
+| growth/weekly-metrics | managed-agents | 8.5s | 5.2s | 2 | 1 | 10,554 / 855 | $0.02 |
+| growth/weekly-metrics | self-hosted | 7.3s | 3.4s | 2 | 1 | 2,412 / 779 | $0.01 |
+
+All four runs completed, and the answers were equivalent in substance: both runtimes found the missing `PAYMENT_PROVIDER_TIMEOUT_MS` config as the incident's cause, and both computed the same week-over-week table and flagged the same 11-18 activations dip.
+
+What the numbers suggest, with the caveat that this is a single run each:
+
+- **Input tokens are higher on Managed Agents** for the same work (about 1.8x and 4x here). The built-in toolset and harness add context to every request that our six small tool definitions don't. On short tasks this is the main cost difference; on long ones caching narrows it.
+- **The first action comes about 2 to 3 seconds later on Managed Agents**, consistent with provisioning a container at session start. Total wall time is close because the work itself dominates.
+- **Total cost was $0.12 on Managed Agents and $0.08 self-hosted.** The self-hosted figure is this sample's own estimate from list prices in `selfhosted.py`, and leaves out the compute, storage and engineering time that the table under "Who owns what" describes.
+
+Run it several times before drawing conclusions; per-run variance is large.
+
 ## Cost
 
 Both pay the same per-token list prices for the model. The differences:
@@ -44,7 +65,7 @@ Both pay the same per-token list prices for the model. The differences:
 - **Managed Agents** adds session runtime at $0.08 per active hour (and web search at $10 per 1,000 if enabled). For a one-minute triage run that is about a tenth of a cent, so tokens dominate. Prompt caching is automatic.
 - **Self-hosted** adds your own compute, storage and, above all, engineering time to build and run what the table above lists. This sample turns on prompt caching and server-side refusal fallbacks explicitly.
 
-A rough sense of scale for a short run: 6 model requests averaging 8K input and 400 output tokens on Claude Opus 5.5 is about 48K input and 2.4K output tokens, roughly $0.19 + $0.05 = $0.24 before caching. Caching lowers the input side considerably on both runtimes. Use `registry compare` to get real numbers for your agents; these figures are illustrative, not measured.
+A rough sense of scale for a short run: 6 model requests averaging 8K input and 400 output tokens on Claude Opus 5.5 is about 48K input and 2.4K output tokens, roughly $0.19 + $0.05 = $0.24 before caching. Caching lowers the input side considerably on both runtimes. Use `registry compare` to get real numbers for your agents; these figures are illustrative. See the measured run above.
 
 ## Latency
 
