@@ -9,7 +9,6 @@ API key and no spend.
 from __future__ import annotations
 
 import itertools
-import re
 import time
 import uuid
 from typing import Callable, Protocol
@@ -138,8 +137,8 @@ class ManagedAgentsBackend:
 class FakeBackend:
     """In-memory stand-in with the same event shapes as Managed Agents.
 
-    It "triages" by counting log levels in the prompt, so the sample agent
-    produces a plausible answer offline. Every run costs FAKE_RUN_COST_CENTS
+    Each sample agent gets a rule-based answer from registry.fake_replies,
+    so demos show an input-specific result offline. Every run costs FAKE_RUN_COST_CENTS
     unless the session cap is lower, in which case it stops with
     `budget_reached` like the real platform does.
     """
@@ -190,14 +189,9 @@ class FakeBackend:
         cost = min(self.FAKE_RUN_COST_CENTS, cap)
         stop = "budget_reached" if cap < self.FAKE_RUN_COST_CENTS else "end_turn"
 
-        levels = {lvl: len(re.findall(rf"\b{lvl}\b", prompt)) for lvl in ("ERROR", "WARN", "INFO")}
-        first_error = next((ln for ln in prompt.splitlines() if " ERROR " in ln), None)
-        reply = (
-            "[fake backend] Triage summary\n"
-            f"Log lines by level: {levels}.\n"
-            + (f"Earliest error: {first_error.strip()}\n" if first_error else "No ERROR lines found.\n")
-            + "Run `ant auth login` (or set ANTHROPIC_API_KEY) for a real run."
-        )
+        from .fake_replies import fake_reply
+
+        reply = fake_reply(s["metadata"].get("agent"), prompt)
 
         def ev(etype: str, **fields) -> dict:
             e = {"id": f"sevt_{uuid.uuid4().hex[:12]}", "type": etype,
@@ -209,10 +203,10 @@ class FakeBackend:
         ev("user.message", content=[{"type": "text", "text": prompt[:200]}])
         ev("session.status_running")
         ev("span.model_request_start")
-        tool = ev("agent.tool_use", name="bash", input={"command": "grep -c ERROR incident.log"},
+        tool = ev("agent.tool_use", name="bash", input={"command": "wc -l input.txt"},
                   evaluated_permission="allow")
         ev("agent.tool_result", tool_use_id=tool["id"],
-           content=[{"type": "text", "text": str(levels["ERROR"])}])
+           content=[{"type": "text", "text": f"{len(prompt.splitlines())} input.txt"}])
         ev("span.model_request_end", is_error=False,
            model_usage={"input_tokens": 1800, "output_tokens": 240,
                         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})

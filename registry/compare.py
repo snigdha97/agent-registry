@@ -1,7 +1,7 @@
 """Run the same agent and prompt on several backends and compare the runs.
 
     python -m registry compare sre/log-triage --prompt-file examples/sample-incident.log
-    python -m registry compare --all          # both sample agents, both runtimes
+    python -m registry compare --all          # every sample agent, both runtimes
 
 Each backend gets its own database, so the comparison never mixes state.
 """
@@ -19,6 +19,9 @@ from .store import Store
 SAMPLES = {
     "sre/log-triage": "examples/sample-incident.log",
     "growth/weekly-metrics": "examples/weekly-metrics.csv",
+    "eng/code-review": "examples/code-review.diff",
+    "eng/ci-failure-triage": "examples/ci-failure.log",
+    "eng/dependency-upgrade-review": "examples/dependency-update.diff",
 }
 
 

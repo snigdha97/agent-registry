@@ -41,3 +41,5 @@ teams:
     monthly_budget_usd: 50.00
   growth:
     monthly_budget_usd: 20.00
+  eng:
+    monthly_budget_usd: 100.00

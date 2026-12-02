@@ -57,8 +57,9 @@ flowchart LR
 
 ```
 config/policy.yaml          platform rules + team budgets (owned by the platform team)
-agents/sre/log-triage.yaml         sample agent: incident log triage (Claude Opus 5.5)
-agents/growth/weekly-metrics.yaml  sample agent: metrics CSV summary (Claude Sonnet 5.5)
+agents/eng/*.yaml                  engineering agents: code review, CI failure triage, dependency upgrades
+agents/sre/log-triage.yaml         incident log triage (Claude Opus 5.5)
+agents/growth/weekly-metrics.yaml  metrics CSV summary (Claude Sonnet 5.5)
 examples/                          sample inputs and a spec that fails policy
 docs/managed-vs-self-hosted.md     comparison of the two runtimes
 registry/
@@ -90,6 +91,28 @@ python -m registry events <run_id>
 
 With no Claude credentials available, the platform uses `FakeBackend`, which returns the same event shapes as Managed Agents and charges a flat 23 cents per run. Everything except the model's answer is real: policy, budgets, reservations, the run log and the API.
 
+## Sample agents
+
+| Agent | Model | Per-run cap | Input it expects | What it returns |
+|---|---|---|---|---|
+| `eng/code-review` | Claude Opus 5.5, high effort | $1.00 | A unified diff (`examples/code-review.diff`) | Blocking / should-fix / nit findings with file:line and a fix, plus a verdict |
+| `eng/ci-failure-triage` | Claude Sonnet 5.5 | $0.40 | A failed CI log (`examples/ci-failure.log`) | Failing tests, root-cause line, classification (bug, flaky, env, dependency) and the smallest fix |
+| `eng/dependency-upgrade-review` | Claude Sonnet 5.5 | $0.40 | A requirements diff with changelog notes (`examples/dependency-update.diff`) | Per-package bump type and risk, merge order, what to test |
+| `sre/log-triage` | Claude Opus 5.5 | $0.50 | An incident log (`examples/sample-incident.log`) | Impact, likely cause, evidence, next steps |
+| `growth/weekly-metrics` | Claude Sonnet 5.5 | $0.30 | A daily metrics CSV (`examples/weekly-metrics.csv`) | Week-over-week table and anomalies |
+
+Each one does its analysis with tools in the sandbox (saving the input, then grep, awk or a short Python script) rather than by reading it, and each sample input has something planted to find: an SQL injection and a hard-coded key in the diff, a removed CI env var behind two date test failures, two major-version bumps among the dependencies.
+
+```bash
+python -m registry run eng/code-review --prompt-file examples/code-review.diff
+python -m registry run eng/ci-failure-triage --prompt-file examples/ci-failure.log
+python -m registry run eng/dependency-upgrade-review --prompt-file examples/dependency-update.diff
+```
+
+Offline, the fake backend answers each agent with a small rule-based analysis of the same input (`registry/fake_replies.py`), so demos show input-specific results. Those answers are clearly marked `[fake backend]`.
+
+In a real setup the engineering agents would be triggered from your code host instead of the CLI: a PR webhook calls `POST /agents/eng/code-review/runs` with the diff, and a CI failure hook does the same for `ci-failure-triage`. Managed Agents can also mount the repository itself into the session (a `github_repository` resource) so the agent can read beyond the diff and run the tests; that is a natural next step for this sample.
+
 ## Running against Claude Managed Agents
 
 ```bash
@@ -106,7 +129,7 @@ Cost notes: Managed Agents is in beta, bills session runtime on top of tokens, a
 
 ## Managed Agents vs self-hosted
 
-`REGISTRY_BACKEND=self-hosted` runs the same specs with our own agent loop on the Messages API and a per-session local sandbox (`REGISTRY_SANDBOX=docker` for `docker run --network none`). To run both sample agents on both runtimes and get a side-by-side table:
+`REGISTRY_BACKEND=self-hosted` runs the same specs with our own agent loop on the Messages API and a per-session local sandbox (`REGISTRY_SANDBOX=docker` for `docker run --network none`). To run every sample agent on both runtimes and get a side-by-side table (at most $5.20 in total; pass one agent and `--prompt-file` to run just that one):
 
 ```bash
 python -m registry compare --all --out comparison.md
@@ -141,7 +164,7 @@ curl -X POST localhost:8000/agents/sre/log-triage/runs -H 'X-Team: sre' \
 
 ## Onboarding a new team
 
-1. Platform team adds the team to `config/policy.yaml` with a `monthly_budget_usd`.
+1. Platform team adds the team to `config/policy.yaml` with a `monthly_budget_usd` (the sample has `sre`, `growth` and `eng`).
 2. The team adds `agents/<team>/<name>.yaml` in a PR. CI runs `python -m registry validate agents/**/*.yaml`.
 3. On merge, CI runs `python -m registry apply`.
 

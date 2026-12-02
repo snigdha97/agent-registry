@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("agent", nargs="?", help="team/name")
     p.add_argument("--prompt")
     p.add_argument("--prompt-file")
-    p.add_argument("--all", action="store_true", help="run both sample agents with their sample inputs")
+    p.add_argument("--all", action="store_true", help="run every sample agent with its sample input")
     p.add_argument("--backends", nargs="+", default=["managed-agents", "self-hosted"],
                    choices=["managed-agents", "self-hosted", "fake"])
     p.add_argument("--agents-dir", default="agents")

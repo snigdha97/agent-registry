@@ -18,7 +18,7 @@ ant auth login        # or: export ANTHROPIC_API_KEY=sk-ant-...
 python -m registry compare --all --out comparison.md
 ```
 
-This runs both sample agents (`sre/log-triage` on Claude Opus 5.5 and `growth/weekly-metrics` on Claude Sonnet 5.5) on both backends and writes a table of status, wall time, time to the agent's first action, model requests, tool calls, tokens and cost. Each run is capped by the agent's `run_budget_usd` ($0.50 and $0.30), so `--all` spends at most $1.60.
+This runs every sample agent on both backends and writes a table of status, wall time, time to the agent's first action, model requests, tool calls, tokens and cost. Each run is capped by the agent's `run_budget_usd`, so `--all` spends at most $5.20 across the five agents.
 
 You can also pick one backend for normal use: `REGISTRY_BACKEND=self-hosted python -m registry run growth/weekly-metrics --prompt-file examples/weekly-metrics.csv`.
 
