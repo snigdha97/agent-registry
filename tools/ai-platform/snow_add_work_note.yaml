@@ -1,0 +1,34 @@
+# Owned by AI platform. It writes to ServiceNow, so it is marked as having
+# side effects, shared only with AI platform's own agents, and dry run unless
+# REGISTRY_TOOLS_LIVE=1. It can only add a work note: no state changes, no
+# reassignment, no new tickets.
+name: snow_add_work_note
+owner: ai-platform
+shared_with: [ai-platform]
+side_effects: true
+description: |
+  Add one work note to an existing, open ServiceNow incident (for example one
+  auto-opened for a failing DAG). Use it once per run, at the end, with your
+  findings: failed task, quoted root-cause line, likely cause, and the
+  suggested next step. It cannot open, close, reassign or change the state of
+  a ticket, and it refuses resolved incidents. The note is labelled as
+  AI-generated with the agent and run id. Calling it again in the same run
+  for the same incident returns the existing note instead of adding a second
+  one. Returns the note id; in dry-run mode nothing is written.
+input_schema:
+  type: object
+  properties:
+    incident:
+      type: string
+      pattern: "^INC\\d{7}$"
+      description: Incident number, e.g. "INC0048213".
+    note:
+      type: string
+      minLength: 40
+      maxLength: 4000
+      description: Plain text work note, at most 4000 characters.
+  required: [incident, note]
+  additionalProperties: false
+example_input:
+  incident: INC0048213
+  note: "build_user_features failed: upstream column session_len_sec was removed on 2026-12-07."

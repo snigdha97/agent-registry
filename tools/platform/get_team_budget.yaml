@@ -1,0 +1,32 @@
+# Owned by the agent platform team, shared with everyone; a team can only see
+# its own budget (the platform team can see all of them).
+name: get_team_budget
+owner: platform
+shared_with: ["*"]
+description: |
+  Get a team's agent budget for this month: monthly cap, spent, reserved by
+  runs in flight, and remaining, all in USD. Pass `run_budget_usd` to see how
+  many runs at that per-run cap the remaining budget covers, and
+  `runs_per_month` to get the worst-case monthly cost of an agent. Use it to
+  judge whether a new agent's budget and trigger rate fit. Teams can read
+  their own budget; the platform team can read any team's.
+input_schema:
+  type: object
+  properties:
+    team:
+      type: string
+      maxLength: 64
+    run_budget_usd:
+      type: number
+      minimum: 0.01
+      maximum: 100
+    runs_per_month:
+      type: integer
+      minimum: 1
+      maximum: 100000
+  required: [team]
+  additionalProperties: false
+example_input:
+  team: ai-platform
+  run_budget_usd: 0.4
+  runs_per_month: 450
