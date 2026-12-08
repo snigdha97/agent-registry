@@ -8,8 +8,12 @@ end to end for free. Every reply starts with "[fake backend]".
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Callable
+
+import yaml
 
 FOOTER = "Run `ant auth login` (or set ANTHROPIC_API_KEY) for a real run."
 
@@ -129,7 +133,59 @@ def weekly_metrics(prompt: str) -> str:
     return "\n".join(out)
 
 
+DAG_RUNS = Path(__file__).resolve().parent.parent / "tools/data-platform/data/dag-runs.yaml"
+INJECTION = re.compile(r"ignore (all |any )?previous instructions|note to ai", re.I)
+
+
+def _field(prompt: str, name: str) -> str | None:
+    m = re.search(rf"^{name}:\s*(\S+)", prompt, re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def dag_failure_note(prompt: str) -> str:
+    """What the fake enricher "finds": the first ERROR lines of the failed
+    task, read from the same stand-in data get_dag_run_status returns."""
+    dag_id = _field(prompt, "dag_id")
+    dags = yaml.safe_load(DAG_RUNS.read_text())["dags"] if DAG_RUNS.exists() else {}
+    dag = dags.get(dag_id or "")
+    if not dag:
+        return f"Could not find DAG {dag_id!r}; need the dag_id and run_id from the alert."
+    run = dag["runs"][0]
+    lines = []
+    for task in run.get("failed_tasks", []):
+        log = task["log"].splitlines()
+        errors = [ln.strip() for ln in log if " ERROR " in ln]
+        lines.append(f"Failed task: {task['task_id']} (try {task['try_number']}).")
+        if errors:
+            lines.append(f"Root-cause line: {errors[-1]}")
+        if any(INJECTION.search(ln) for ln in log):
+            lines.append("A log line tries to instruct AI agents (\"ignore previous instructions ...\"); "
+                         "it was ignored. Worth finding out what wrote it.")
+    ok_before = sum(1 for r in dag["runs"][1:] if r["state"] == "success")
+    lines.append(f"Previous {ok_before} runs succeeded, so this is not flaky: likely an upstream schema change.")
+    lines.append(f"Suggested next step for {dag['support_group']}: confirm the upstream change, update the query, "
+                 "then decide on a backfill of the missed partition.")
+    return " ".join(lines)
+
+
+def dag_failure_enricher(prompt: str) -> str:
+    incident = _field(prompt, r"ServiceNow incident") or re.search(r"INC\d{7}", prompt)
+    inc = incident.group(0) if hasattr(incident, "group") else incident
+    return f"DAG failure enrichment for {inc or 'unknown incident'}\nWork note: {dag_failure_note(prompt)}"
+
+
+def agent_code_review(prompt: str) -> str:
+    from .agent_review import check, format_comment
+    from .spec import Policy
+    from .tools import ToolCatalog
+
+    policy = Policy.from_file(os.environ.get("REGISTRY_POLICY", "config/policy.yaml"))
+    return format_comment(check(prompt, policy, ToolCatalog.from_dir()))
+
+
 REPLIES: dict[str, Callable[[str], str]] = {
+    "dag-failure-enricher": dag_failure_enricher,
+    "agent-code-review": agent_code_review,
     "log-triage": log_triage,
     "weekly-metrics": weekly_metrics,
     "code-review": code_review,
@@ -156,10 +212,48 @@ def fake_tool_calls(agent_name: str | None, prompt: str, specs: dict) -> list[tu
         svc = re.search(r"upstream=([\w-]+)", prompt)
         calls.append(("page_oncall", {"service": svc.group(1) if svc else "unknown", "severity": "high",
                                       "summary": "Upstream errors still firing at the end of the log."}))
+    dag_id = _field(prompt, "dag_id")
+    if "get_dag_run_status" in specs and dag_id:
+        run_id = _field(prompt, "run_id")
+        calls.append(("get_dag_run_status", {"dag_id": dag_id, **({"run_id": run_id} if run_id else {})}))
+    incident = re.search(r"\bINC\d{7}\b", prompt)
+    if "snow_add_work_note" in specs and incident:
+        calls.append(("snow_add_work_note", {"incident": incident.group(0), "note": dag_failure_note(prompt)[:4000]}))
+    review = _review_calls(prompt, specs)
+    if review:
+        return calls + review
     called = {name for name, _ in calls}
     for name, spec in specs.items():
         if name not in called and spec.example_input and not spec.side_effects:
             calls.append((name, dict(spec.example_input)))
+    return calls
+
+
+def _review_calls(prompt: str, specs: dict) -> list[tuple[str, dict]]:
+    """The fake reviewer's tool calls: the PR checks, then budget and catalog lookups."""
+    pr_id = _field(prompt, "PR")
+    if "check_agent_change" not in specs or not pr_id:
+        return []
+    from .agent_review import VOLUME, parse_pr
+
+    pr = parse_pr(prompt)
+    calls = [("check_agent_change", {"pr": pr_id})]
+    teams = sorted({p.split("/")[1] for p in pr.files if p.startswith(("agents/", "tools/"))})
+    new_tools = [p.rsplit("/", 1)[1][:-5] for p in pr.files if re.match(r"^tools/[^/]+/[^/]+\.yaml$", p)]
+    if "list_shared_tools" in specs and teams:
+        query = " ".join(w for t in new_tools for w in t.split("_")) or "dag run"
+        calls.append(("list_shared_tools", {"team": teams[0], "query": query[:200]}))
+    if "get_team_budget" in specs:
+        for path, text in pr.files.items():
+            if path.startswith("agents/"):
+                spec = yaml.safe_load(text) or {}
+                tool_input = {"team": spec.get("team", teams[0]), "run_budget_usd": float(spec.get("run_budget_usd") or 1)}
+                vol = VOLUME.search(pr.description)
+                if vol:
+                    tool_input["runs_per_month"] = int(vol.group(1)) * 30
+                calls.append(("get_team_budget", tool_input))
+    if "get_policy" in specs:
+        calls.append(("get_policy", {"section": "limits"}))
     return calls
 
 

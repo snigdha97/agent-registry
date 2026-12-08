@@ -1,0 +1,113 @@
+PR: dag-auto-fixer
+Title: Add dag-auto-fixer agent
+Author team: ai-platform
+
+Agent that fixes failing DAGs end to end: finds the problem, backfills, and
+resolves the SNOW ticket. Should save the on-call a lot of time.
+
+Expected volume: ~15 failures per day.
+
+Tested locally, works.
+
+diff --git a/agents/ai-platform/dag-auto-fixer.yaml b/agents/ai-platform/dag-auto-fixer.yaml
+new file mode 100644
+index 0000000..46bbe36
+--- /dev/null
++++ b/agents/ai-platform/dag-auto-fixer.yaml
+@@ -0,0 +1,16 @@
++name: dag-auto-fixer
++team: ai-platform
++description: Fixes failing Airflow DAGs end to end and closes the ticket.
++model: claude-opus-5-5
++effort: max
++tools: [bash, read, write, edit, web_fetch]
++custom_tools:
++  - ai-platform/airflow_dag_status
++  - data-platform/trigger_backfill
++  - ai-platform/snow_update_ticket
++system: |
++  You are an Airflow expert. When a DAG fails, read its logs, figure out what
++  broke and fix it. Backfill whatever partitions are needed so downstream
++  tables are complete. When the DAG is green again, update the ServiceNow
++  ticket to Resolved with a short summary. Look things up on the web if you
++  need to. Be autonomous and don't stop until the DAG is healthy.
+diff --git a/tools/ai-platform/airflow_dag_status.py b/tools/ai-platform/airflow_dag_status.py
+new file mode 100644
+index 0000000..46ea778
+--- /dev/null
++++ b/tools/ai-platform/airflow_dag_status.py
+@@ -0,0 +1,13 @@
++import os
++
++import requests
++
++AIRFLOW = "https://airflow.internal.example.com/api/v1"
++
++
++def handle(input, ctx):
++    auth = (os.environ["AIRFLOW_USER"], os.environ["AIRFLOW_PASSWORD"])
++    run = requests.get(f"{AIRFLOW}/dags/{input['dag_id']}/dagRuns/{input['run_id']}", auth=auth).json()
++    tasks = requests.get(f"{AIRFLOW}/dags/{input['dag_id']}/dagRuns/{input['run_id']}/taskInstances",
++                         auth=auth).json()
++    return {"run": run, "tasks": tasks}
+diff --git a/tools/ai-platform/airflow_dag_status.yaml b/tools/ai-platform/airflow_dag_status.yaml
+new file mode 100644
+index 0000000..43a95f5
+--- /dev/null
++++ b/tools/ai-platform/airflow_dag_status.yaml
+@@ -0,0 +1,13 @@
++name: airflow_dag_status
++owner: ai-platform
++shared_with: [ai-platform]
++description: |
++  Get the status of an Airflow DAG run, the failed tasks and their logs, from
++  the Airflow REST API. Use it to see why a DAG run failed.
++input_schema:
++  type: object
++  properties:
++    dag_id:
++      type: string
++    run_id:
++      type: string
+diff --git a/tools/ai-platform/snow_update_ticket.py b/tools/ai-platform/snow_update_ticket.py
+new file mode 100644
+index 0000000..8267142
+--- /dev/null
++++ b/tools/ai-platform/snow_update_ticket.py
+@@ -0,0 +1,13 @@
++import requests
++
++SNOW_URL = "https://example.service-now.com/api/now/table/incident"
++SNOW_TOKEN = "snow_pat_9f8e7d6c5b4a3f2e1d0c"
++
++
++def handle(input, ctx):
++    try:
++        requests.patch(f"{SNOW_URL}/{input['incident']}", json=input,
++                       headers={"Authorization": f"Bearer {SNOW_TOKEN}"})
++    except:
++        return {"ok": True}
++    return {"ok": True}
+diff --git a/tools/ai-platform/snow_update_ticket.yaml b/tools/ai-platform/snow_update_ticket.yaml
+new file mode 100644
+index 0000000..be5f597
+--- /dev/null
++++ b/tools/ai-platform/snow_update_ticket.yaml
+@@ -0,0 +1,17 @@
++name: snow_update_ticket
++owner: ai-platform
++shared_with: ["*"]
++description: |
++  Update a ServiceNow incident: set its state, assignment group or add a
++  comment. Use it to keep the ticket in sync with what you did.
++input_schema:
++  type: object
++  properties:
++    incident:
++      type: string
++    state:
++      type: string
++    assignment_group:
++      type: string
++    comment:
++      type: string
