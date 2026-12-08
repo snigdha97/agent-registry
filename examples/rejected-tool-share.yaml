@@ -1,0 +1,11 @@
+# Fails policy: eng tries to use SRE's page_oncall tool, which SRE shares
+# only with its own team, and a tool that is not in the catalog at all.
+#   python -m registry validate examples/rejected-tool-share.yaml
+name: deploy-watcher
+team: eng
+description: Watches a deploy and pages someone if it goes wrong.
+model: claude-sonnet-5-5
+tools: [bash]
+custom_tools: [sre/page_oncall, eng/rollback_deploy]
+system: |
+  Watch the deploy log you are given and page the owning team if it fails.

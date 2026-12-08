@@ -1,0 +1,34 @@
+# Owned by SRE and shared only with SRE: it wakes a human up, so other teams
+# have to ask before their agents get it. Side-effecting tools can't be shared
+# with "*", and run in dry-run mode unless REGISTRY_TOOLS_LIVE=1.
+name: page_oncall
+owner: sre
+shared_with: [sre]
+side_effects: true
+description: |
+  Page the on-call engineer for a service. Only use this when the evidence
+  shows customer impact that is still ongoing (errors still firing, no
+  rollback yet); do not page for an incident that has already recovered,
+  and say in your reply that you paged. `service` must be a service name from
+  service_owner_lookup, `severity` is "high" (wake someone up) or "low"
+  (next business hour), and `summary` is one sentence a person can act on.
+  Returns the page id and who was paged; in dry-run mode nothing is sent and
+  the result says so.
+input_schema:
+  type: object
+  properties:
+    service:
+      type: string
+      description: Service name from service_owner_lookup.
+    severity:
+      type: string
+      enum: [high, low]
+    summary:
+      type: string
+      description: One sentence on what is broken and the evidence.
+  required: [service, severity, summary]
+  additionalProperties: false
+example_input:
+  service: payments-gateway
+  severity: low
+  summary: Provider timeouts after the v2.41.0 rollout; rolled back, confirm the timeout config.

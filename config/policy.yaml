@@ -20,6 +20,8 @@ allowed_mcp_hosts:
 limits:
   max_system_prompt_chars: 20000
   max_mcp_servers: 5
+  # Shared custom tools (tools/<team>/<name>.yaml) one agent may use.
+  max_custom_tools: 10
   # Hard ceiling on any single run, whatever the agent asks for.
   max_run_budget_usd: 5.00
   # Used when an agent spec does not set run_budget_usd.
