@@ -81,7 +81,9 @@ def test_selfhosted_run_end_to_end(policy, tmp_path, sample_spec, monkeypatch):
     first = api.requests[0]
     assert first["model"] == "claude-opus-5-5"
     assert first["system"] == sample_spec.system
-    assert [t["name"] for t in first["tools"]] == ["bash", "read", "write", "grep"]
+    # Built-in tools, then the agent's shared custom tools as plain client tools.
+    assert [t["name"] for t in first["tools"]] == ["bash", "read", "write", "grep",
+                                                   "service_owner_lookup", "page_oncall"]
     assert first["output_config"] == {"effort": "medium"}
     assert first["cache_control"] == {"type": "ephemeral"}
     assert first["fallbacks"] == "default"

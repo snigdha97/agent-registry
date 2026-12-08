@@ -11,6 +11,8 @@ platform guarantees:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 import uuid
@@ -22,6 +24,7 @@ from . import policy as policy_rules
 from .backends import Backend, FakeBackend, ManagedAgentsBackend
 from .spec import AgentSpec, Policy, usd_to_cents
 from .store import Store, now_iso
+from .tools import ToolCatalog, ToolExecutor
 
 
 class PolicyViolation(Exception):
@@ -90,10 +93,11 @@ def backend_from_env() -> Backend:
 
 
 class Platform:
-    def __init__(self, policy: Policy, store: Store, backend: Backend):
+    def __init__(self, policy: Policy, store: Store, backend: Backend, catalog: ToolCatalog | None = None):
         self.policy = policy
         self.store = store
         self.backend = backend
+        self.catalog = catalog if catalog is not None else ToolCatalog.from_dir()
         self._launch_lock = threading.Lock()
 
     @classmethod
@@ -117,16 +121,21 @@ class Platform:
 
     # -- registry ------------------------------------------------------------
     def validate(self, spec: AgentSpec) -> list[str]:
-        return policy_rules.validate(spec, self.policy)
+        return policy_rules.validate(spec, self.policy, self.catalog)
 
     def register(self, spec: AgentSpec) -> RegisterResult:
         errors = self.validate(spec)
         if errors:
             raise PolicyViolation(errors)
 
-        payload = policy_rules.to_agent_payload(spec)
+        payload = policy_rules.to_agent_payload(spec, self.catalog)
         existing = self.store.get_agent(spec.team, spec.name)
+        # Include the shared tools' definitions, so a change to a tool another
+        # team owns re-versions this agent on the next apply.
         spec_hash = spec.spec_hash()
+        if spec.custom_tools:
+            tools_json = json.dumps([t for t in payload["tools"] if t["type"] == "custom"], sort_keys=True)
+            spec_hash = hashlib.sha256((spec_hash + tools_json).encode()).hexdigest()[:16]
 
         if existing and existing["spec_hash"] == spec_hash:
             return RegisterResult(spec.key, existing["remote_id"], existing["version"], "unchanged")
@@ -208,6 +217,7 @@ class Platform:
             raise NotFound(run_id)
         session_id = run["session_id"]
         self.store.update_run(run_id, status="running")
+        tools = self.tool_executor(run)
         texts: list[str] = []
 
         def on_event(event: dict) -> None:
@@ -217,7 +227,8 @@ class Platform:
 
         try:
             stop_reason = self.backend.run(
-                session_id, run["prompt"], on_event, max_seconds=self.policy.limits.max_run_minutes * 60
+                session_id, run["prompt"], on_event, max_seconds=self.policy.limits.max_run_minutes * 60,
+                tools=tools,
             )
             # Backfill anything the stream missed (dropped connection etc.);
             # the store de-duplicates by event id.
@@ -238,6 +249,20 @@ class Platform:
                 cost = run["budget_cents"]  # unknown: assume the worst
             self.store.update_run(run_id, status="failed", error=str(exc), cost_cents=cost, finished_at=now_iso())
         return self.store.get_run(run_id)
+
+    def tool_executor(self, run: dict) -> ToolExecutor | None:
+        """The custom tools this run's agent may call, bound to its team and run."""
+        agent = self.store.get_agent(run["team"], run["agent"])
+        spec = AgentSpec.model_validate_json(agent["spec_json"])
+        if not spec.custom_tools:
+            return None
+        specs = [t for t in (self.catalog.get(ref) for ref in spec.custom_tools) if t is not None]
+        return ToolExecutor(self.catalog, specs, team=spec.team, agent=spec.name, run_id=run["id"])
+
+    def tool_usage(self, since_iso: str | None = None) -> dict[str, dict[str, int]]:
+        """Custom tool calls per tool name, split by calling team, since the
+        start of the month. Read from the run log, so nothing extra is stored."""
+        return self.store.custom_tool_usage(since_iso or month_start())
 
     def launch(self, team: str, name: str, prompt: str) -> dict:
         """create_run + execute_run, synchronously (used by the CLI)."""

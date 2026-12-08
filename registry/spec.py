@@ -47,6 +47,8 @@ class AgentSpec(BaseModel):
     effort: Effort | None = None
     tools: list[str] = Field(default_factory=list)
     mcp_servers: list[McpServer] = Field(default_factory=list)
+    # Shared custom tools from the tools/ catalog, by "<owner team>/<tool name>".
+    custom_tools: list[str] = Field(default_factory=list)
     run_budget_usd: Decimal | None = None
 
     @property
@@ -65,6 +67,7 @@ class AgentSpec(BaseModel):
 class Limits(BaseModel):
     max_system_prompt_chars: int = 20000
     max_mcp_servers: int = 5
+    max_custom_tools: int = 10
     max_run_budget_usd: Decimal = Decimal("5")
     default_run_budget_usd: Decimal = Decimal("1")
     max_run_minutes: int = 30

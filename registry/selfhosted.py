@@ -30,7 +30,7 @@ import uuid
 from decimal import Decimal
 from pathlib import Path
 
-from .backends import EventSink
+from .backends import EventSink, ToolRunner
 
 # List prices, $ per million tokens: (input, output, cache read, cache write 5m).
 # Keep in sync with https://platform.claude.com/docs/en/about-claude/pricing
@@ -248,11 +248,15 @@ class SelfHostedBackend:
         return session_id
 
     def _tools_for(self, payload: dict) -> list[dict]:
-        enabled = []
+        enabled, custom = [], []
         for tool in payload.get("tools", []):
             if tool.get("type") == "agent_toolset_20260401":
                 enabled = [c["name"] for c in tool.get("configs", []) if c.get("enabled")]
-        return [{"name": n, **TOOL_SCHEMAS[n]} for n in enabled if n in TOOL_SCHEMAS]
+            elif tool.get("type") == "custom":
+                # Same definition Managed Agents gets; on the Messages API a
+                # custom tool is just a client tool without the "type" field.
+                custom.append({k: tool[k] for k in ("name", "description", "input_schema")})
+        return [{"name": n, **TOOL_SCHEMAS[n]} for n in enabled if n in TOOL_SCHEMAS] + custom
 
     def _permission(self, name: str, tool_input: dict) -> str:
         if name == "bash" and any(re.search(p, tool_input.get("command", "")) for p in DENY_PATTERNS):
@@ -265,14 +269,16 @@ class SelfHostedBackend:
         except Exception as exc:
             return f"Error: {exc}", True
 
-    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str:
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
+            tools: ToolRunner | None = None) -> str:
         meta = self._meta(session_id)
         agent = meta["agent"]
         model_cfg = agent["model"]
         model = model_cfg["id"] if isinstance(model_cfg, dict) else model_cfg
         effort = model_cfg.get("effort") if isinstance(model_cfg, dict) else None
         sandbox = Sandbox(self._session_dir(session_id) / "workspace", self.sandbox_mode)
-        tools = self._tools_for(agent)
+        tool_defs = self._tools_for(agent)
+        custom_names = {t["name"] for t in tool_defs if t["name"] not in TOOL_SCHEMAS}
         cap = Decimal(meta["budget_cents"])
         spent = Decimal(meta["cost_cents"])
         usage_total: dict[str, int] = {}
@@ -312,7 +318,7 @@ class SelfHostedBackend:
                 model=model,
                 max_tokens=16000,
                 system=agent.get("system") or "",
-                tools=tools,
+                tools=tool_defs,
                 messages=messages,
                 cache_control={"type": "ephemeral"},  # cache the growing transcript
                 betas=["server-side-fallback-2026-07-01"],
@@ -346,6 +352,18 @@ class SelfHostedBackend:
 
             results = []
             for block in tool_uses:
+                if block.name in custom_names:
+                    # Shared custom tool: same events as Managed Agents emits.
+                    use = emit("agent.custom_tool_use", name=block.name, input=block.input)
+                    if tools is None:
+                        output, is_error = "Error: this agent has no custom tools enabled.", True
+                    else:
+                        output, is_error = tools(block.name, block.input)
+                    emit("user.custom_tool_result", custom_tool_use_id=use["id"], is_error=is_error,
+                         content=[{"type": "text", "text": output}])
+                    results.append({"type": "tool_result", "tool_use_id": block.id, "content": output,
+                                    "is_error": is_error})
+                    continue
                 decision = self._permission(block.name, block.input)
                 use = emit("agent.tool_use", name=block.name, input=block.input, evaluated_permission=decision)
                 if decision == "deny":

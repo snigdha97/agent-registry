@@ -113,6 +113,18 @@ def create_app(platform: Platform | None = None) -> FastAPI:
             raise HTTPException(404, str(exc))
 
     # -- dashboard -----------------------------------------------------------
+    @app.get("/tools")
+    def list_tools(platform: P, team: str | None = None):
+        """The shared custom tool catalog; with ?team=, only what that team may use."""
+        usage = platform.tool_usage()
+        return [
+            {"ref": t.ref, "name": t.name, "owner": t.owner, "shared_with": t.shared_with,
+             "side_effects": t.side_effects, "description": t.description.strip(),
+             "input_schema": t.input_schema, "calls_this_month": usage.get(t.name, {})}
+            for t in sorted(platform.catalog.specs.values(), key=lambda t: t.ref)
+            if team is None or t.usable_by(team)
+        ]
+
     @app.get("/", response_class=HTMLResponse)
     def dashboard(platform: P):
         return render_dashboard(platform)

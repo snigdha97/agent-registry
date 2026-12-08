@@ -1,0 +1,34 @@
+# Stand-in for the real service catalog. Owned by SRE.
+services:
+  - name: payments-gateway
+    aliases: [payments-gw]
+    team: payments
+    slack: "#payments-oncall"
+    oncall: dana.k
+    tier: 1
+    paths: [services/payments/]
+    runbook: https://runbooks.internal.example.com/payments-gateway
+  - name: checkout-api
+    aliases: [checkout]
+    team: checkout
+    slack: "#checkout"
+    oncall: lee.m
+    tier: 1
+    paths: [services/checkout/]
+    runbook: https://runbooks.internal.example.com/checkout-api
+  - name: billing
+    aliases: [billing-core, invoices]
+    team: billing
+    slack: "#billing-eng"
+    oncall: sam.r
+    tier: 2
+    paths: [app/billing/, tests/test_billing.py, services/billing/]
+    runbook: https://runbooks.internal.example.com/billing
+  - name: users-api
+    aliases: [users]
+    team: identity
+    slack: "#identity"
+    oncall: ari.p
+    tier: 2
+    paths: [app/routes/users.py, app/users/]
+    runbook: https://runbooks.internal.example.com/users-api

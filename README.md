@@ -8,6 +8,7 @@ It shows three things a platform team usually has to answer for, and then compar
 |---|---|
 | **Self-serve onboarding** | A team writes one YAML file (model, system prompt, tools, MCP servers, per-run budget) and submits it. No SDK code. |
 | **Central control** | Every spec is checked against `config/policy.yaml` (allowed models, tools, MCP hosts, limits) before anything is created on Managed Agents. Rejections list every problem at once. |
+| **Shared custom tools** | One team publishes a tool once (`tools/<team>/<name>.yaml` + a Python handler); other teams' agents list it in `custom_tools`. Sharing rules are checked at register time and on every call. See [docs/custom-tools.md](docs/custom-tools.md). |
 | **Cost and visibility** | Each team has a monthly cap. Every run gets a hard Managed Agents session budget sized to fit what is left, and every session event is logged against the run. |
 
 ## Architecture
@@ -60,14 +61,17 @@ config/policy.yaml          platform rules + team budgets (owned by the platform
 agents/eng/*.yaml                  engineering agents: code review, CI failure triage, dependency upgrades
 agents/sre/log-triage.yaml         incident log triage (Claude Opus 5.5)
 agents/growth/weekly-metrics.yaml  metrics CSV summary (Claude Sonnet 5.5)
-examples/                          sample inputs and a spec that fails policy
+tools/<team>/                      shared custom tools: definition (.yaml) + handler (.py), by owning team
+examples/                          sample inputs, specs that fail policy, custom_tools_quickstart.py
 docs/managed-vs-self-hosted.md     comparison of the two runtimes
+docs/custom-tools.md               how custom tools work and how teams share them
 registry/
   spec.py                   AgentSpec and Policy models
   policy.py                 validation + Managed Agents payload translation
   service.py                register, budgets, launch/execute runs
   backends.py               ManagedAgentsBackend (real SDK) and FakeBackend (offline)
   selfhosted.py             SelfHostedBackend: own agent loop + local sandbox
+  tools.py                  shared custom tool catalog, sharing rules, ToolExecutor
   compare.py                run the same agents on several backends
   store.py                  SQLite store
   api.py                    FastAPI app + HTML dashboard
@@ -112,6 +116,25 @@ python -m registry run eng/dependency-upgrade-review --prompt-file examples/depe
 Offline, the fake backend answers each agent with a small rule-based analysis of the same input (`registry/fake_replies.py`), so demos show input-specific results. Those answers are clearly marked `[fake backend]`.
 
 In a real setup the engineering agents would be triggered from your code host instead of the CLI: a PR webhook calls `POST /agents/eng/code-review/runs` with the diff, and a CI failure hook does the same for `ci-failure-triage`. Managed Agents can also mount the repository itself into the session (a `github_repository` resource) so the agent can read beyond the diff and run the tests; that is a natural next step for this sample.
+
+## Custom tools shared across teams
+
+Custom tools let an agent call internal systems through code the platform runs, so credentials never enter the sandbox. Here, the team that owns a system publishes the tool once and other teams reuse it:
+
+| Tool | Owner | Usable by | Used by |
+|---|---|---|---|
+| `sre/service_owner_lookup` | SRE | every team | `eng/ci-failure-triage`, `sre/log-triage` |
+| `eng/ci_test_history` | eng | eng, SRE | `eng/ci-failure-triage` |
+| `sre/page_oncall` (side effects, dry run by default) | SRE | SRE only | `sre/log-triage` |
+
+```bash
+python examples/custom_tools_quickstart.py --dry-run   # smallest example: one agent, one tool
+python -m registry tools                               # catalog, sharing, calls per team
+python -m registry tools call sre/service_owner_lookup --as eng --input '{"service": "billing"}'
+python -m registry validate examples/rejected-tool-share.yaml   # eng can't use SRE's paging tool
+```
+
+Details, the event flow, and when to use an MCP server instead: [docs/custom-tools.md](docs/custom-tools.md).
 
 ## Running against Claude Managed Agents
 

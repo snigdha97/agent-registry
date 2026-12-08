@@ -9,11 +9,15 @@ API key and no spend.
 from __future__ import annotations
 
 import itertools
+import json
 import time
 import uuid
 from typing import Callable, Protocol
 
 EventSink = Callable[[dict], None]
+# Runs one custom tool call: (tool name, input) -> (result text, is_error).
+# registry.tools.ToolExecutor is the platform's implementation.
+ToolRunner = Callable[[str, dict], tuple[str, bool]]
 
 
 class Backend(Protocol):
@@ -24,7 +28,8 @@ class Backend(Protocol):
     def update_agent(self, agent_id: str, payload: dict) -> tuple[str, int]: ...
     def start_session(self, agent_id: str, version: int, environment_id: str, budget_cents: int,
                       title: str, metadata: dict[str, str]) -> str: ...
-    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str: ...
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
+            tools: ToolRunner | None = None) -> str: ...
     def list_events(self, session_id: str) -> list[dict]: ...
     def session_cost(self, session_id: str) -> tuple[int, dict]: ...
 
@@ -73,7 +78,8 @@ class ManagedAgentsBackend:
         )
         return session.id
 
-    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str:
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
+            tools: ToolRunner | None = None) -> str:
         sessions = self.client.beta.sessions
         deadline = time.monotonic() + max_seconds
         interrupted = False
@@ -101,12 +107,20 @@ class ManagedAgentsBackend:
                         }],
                     )
                 elif etype == "agent.custom_tool_use":
+                    # The session is idle until we answer. The handler runs
+                    # here, in the platform process, with the platform's own
+                    # credentials; the agent's sandbox never sees them.
+                    if tools is None:
+                        output, is_error = "Error: this agent has no custom tools enabled.", True
+                    else:
+                        output, is_error = tools(data.get("name", ""), data.get("input") or {})
                     sessions.events.send(
                         session_id=session_id,
                         events=[{
                             "type": "user.custom_tool_result",
                             "custom_tool_use_id": data["id"],
-                            "content": [{"type": "text", "text": "Error: custom tools are not supported on this platform."}],
+                            "content": [{"type": "text", "text": output}],
+                            "is_error": is_error,
                         }],
                     )
                 elif etype == "session.status_idle":
@@ -183,15 +197,17 @@ class FakeBackend:
         }
         return session_id
 
-    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int) -> str:
+    def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
+            tools: ToolRunner | None = None) -> str:
         s = self.sessions[session_id]
         cap = int(s["budget"]["max_list_cost"]["amount"])
         cost = min(self.FAKE_RUN_COST_CENTS, cap)
         stop = "budget_reached" if cap < self.FAKE_RUN_COST_CENTS else "end_turn"
 
-        from .fake_replies import fake_reply
+        from .fake_replies import fake_reply, fake_tool_calls
 
-        reply = fake_reply(s["metadata"].get("agent"), prompt)
+        agent_name = s["metadata"].get("agent")
+        reply = fake_reply(agent_name, prompt)
 
         def ev(etype: str, **fields) -> dict:
             e = {"id": f"sevt_{uuid.uuid4().hex[:12]}", "type": etype,
@@ -210,6 +226,26 @@ class FakeBackend:
         ev("span.model_request_end", is_error=False,
            model_usage={"input_tokens": 1800, "output_tokens": 240,
                         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
+
+        # Custom tools: the same round trip as the real API. The agent asks,
+        # the session goes idle with requires_action, the platform runs the
+        # real handler and answers, and the session resumes.
+        tool_notes = []
+        if tools is not None and stop == "end_turn":
+            for name, tool_input in fake_tool_calls(agent_name, prompt, getattr(tools, "specs", {})):
+                use = ev("agent.custom_tool_use", name=name, input=tool_input)
+                ev("session.status_idle", stop_reason={"type": "requires_action", "event_ids": [use["id"]]})
+                output, is_error = tools(name, tool_input)
+                ev("user.custom_tool_result", custom_tool_use_id=use["id"], is_error=is_error,
+                   content=[{"type": "text", "text": output}])
+                ev("session.status_running")
+                tool_notes.append(f"- {name}({json.dumps(tool_input)}) -> "
+                                  + ("ERROR " if is_error else "") + " ".join(output.split())[:300])
+        if tool_notes:
+            body, _, footer = reply.rpartition("\n")
+            reply = (body + "\nCustom tool calls (real handlers, run by the platform):\n"
+                     + "\n".join(tool_notes) + "\n" + footer)
+
         if stop == "end_turn":
             ev("agent.message", content=[{"type": "text", "text": reply}])
         s["cost"] = cost

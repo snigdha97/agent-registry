@@ -8,6 +8,8 @@
     python -m registry budgets
     python -m registry serve
     python -m registry compare --all
+    python -m registry tools                       # shared custom tool catalog
+    python -m registry tools call sre/service_owner_lookup --as eng --input '{"service": "billing"}'
 """
 
 from __future__ import annotations
@@ -134,6 +136,51 @@ def cmd_compare(args) -> int:
     return 0
 
 
+def cmd_tools(args) -> int:
+    platform = _platform()
+    catalog = platform.catalog
+    errors = catalog.validate(set(platform.policy.teams))
+    used_by: dict[str, list[str]] = {}
+    for path in sorted(Path(args.agents_dir).rglob("*.yaml")):
+        spec = AgentSpec.from_file(path)
+        for ref in spec.custom_tools:
+            used_by.setdefault(ref, []).append(spec.key)
+    usage = platform.tool_usage()
+    print(f"Shared custom tools in {catalog.root}/\n")
+    for ref, tool in sorted(catalog.specs.items()):
+        shared = "everyone" if "*" in tool.shared_with else ", ".join(dict.fromkeys([tool.owner, *tool.shared_with]))
+        calls = usage.get(tool.name, {})
+        calls_txt = ", ".join(f"{t} {n}" for t, n in sorted(calls.items())) or "none"
+        print(f"{ref}{'  [side effects]' if tool.side_effects else ''}")
+        print(f"  usable by:  {shared}")
+        print(f"  used by:    {', '.join(used_by.get(ref, [])) or 'no agents yet'}")
+        print(f"  calls this month by team: {calls_txt}")
+        print(f"  {' '.join(tool.description.split())[:160]}...\n")
+    for err in errors:
+        print(f"PROBLEM {err}")
+    return 1 if errors else 0
+
+
+def cmd_tools_call(args) -> int:
+    """Run one tool's handler directly, as a given team, without an agent.
+    The quickest way for a tool's owner to test it, and for another team to
+    see what it returns before adding it to their agent."""
+    from .tools import ToolExecutor
+
+    platform = _platform()
+    tool = platform.catalog.get(args.ref)
+    if tool is None:
+        print(f"error: no tool '{args.ref}' in {platform.catalog.root}/", file=sys.stderr)
+        return 2
+    tool_input = json.loads(args.input) if args.input else dict(tool.example_input)
+    executor = ToolExecutor(platform.catalog, [tool], team=args.team, agent="cli", run_id="manual",
+                            dry_run=None if args.live else True)
+    output, is_error = executor(tool.name, tool_input)
+    print(f"{tool.ref} as team '{args.team}' input={json.dumps(tool_input)}")
+    print(("ERROR " if is_error else "") + output)
+    return 1 if is_error else 0
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -183,6 +230,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--db-dir", default=".compare")
     p.add_argument("--out", help="also write the markdown report to this file")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("tools", help="list the shared custom tool catalog, or call a tool directly")
+    p.add_argument("--agents-dir", default="agents")
+    p.set_defaults(func=cmd_tools)
+    tools_sub = p.add_subparsers(dest="tools_cmd")
+    c = tools_sub.add_parser("call", help="run a tool's handler directly, as a given team")
+    c.add_argument("ref", help="owner/tool_name, e.g. sre/service_owner_lookup")
+    c.add_argument("--as", dest="team", required=True, help="calling team (sharing rules apply)")
+    c.add_argument("--input", help="JSON input; defaults to the tool's example_input")
+    c.add_argument("--live", action="store_true",
+                   help="let side-effecting tools act (otherwise dry run, unless REGISTRY_TOOLS_LIVE=1)")
+    c.set_defaults(func=cmd_tools_call)
 
     p = sub.add_parser("serve", help="start the HTTP API and dashboard")
     p.add_argument("--host", default="127.0.0.1")
