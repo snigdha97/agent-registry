@@ -10,7 +10,7 @@ import pytest
 
 from registry import policy as policy_rules
 from registry.backends import ManagedAgentsBackend
-from registry.service import Platform, PolicyViolation
+from registry.service import Platform
 from registry.spec import AgentSpec
 from registry.store import Store
 from registry.tools import ToolCatalog, ToolExecutor, check_input

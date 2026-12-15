@@ -11,8 +11,7 @@ below and answers with `user.custom_tool_result`; the session resumes.
 
 The real run creates one environment and one agent each time (printed at the
 end) and leaves them in place; delete them from the Console when done.
-The platform version of this, where tools are shared across teams, is
-registry/tools.py and the tools/ folder.
+How teams share tools like this one: docs/custom-tools.md.
 """
 
 from __future__ import annotations
