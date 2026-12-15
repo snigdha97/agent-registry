@@ -24,7 +24,7 @@ from . import policy as policy_rules
 from .backends import Backend, FakeBackend, ManagedAgentsBackend
 from .spec import AgentSpec, Policy, usd_to_cents
 from .store import Store, now_iso
-from .tools import ToolCatalog
+from .tools import ToolCatalog, ToolExecutor
 
 
 class PolicyViolation(Exception):
@@ -217,6 +217,7 @@ class Platform:
             raise NotFound(run_id)
         session_id = run["session_id"]
         self.store.update_run(run_id, status="running")
+        tools = self.tool_executor(run)
         texts: list[str] = []
 
         def on_event(event: dict) -> None:
@@ -226,7 +227,8 @@ class Platform:
 
         try:
             stop_reason = self.backend.run(
-                session_id, run["prompt"], on_event, max_seconds=self.policy.limits.max_run_minutes * 60
+                session_id, run["prompt"], on_event, max_seconds=self.policy.limits.max_run_minutes * 60,
+                tools=tools,
             )
             # Backfill anything the stream missed (dropped connection etc.);
             # the store de-duplicates by event id.
@@ -247,6 +249,20 @@ class Platform:
                 cost = run["budget_cents"]  # unknown: assume the worst
             self.store.update_run(run_id, status="failed", error=str(exc), cost_cents=cost, finished_at=now_iso())
         return self.store.get_run(run_id)
+
+    def tool_executor(self, run: dict) -> ToolExecutor | None:
+        """The custom tools this run's agent may call, bound to its team and run."""
+        agent = self.store.get_agent(run["team"], run["agent"])
+        spec = AgentSpec.model_validate_json(agent["spec_json"])
+        if not spec.custom_tools:
+            return None
+        specs = [t for t in (self.catalog.get(ref) for ref in spec.custom_tools) if t is not None]
+        return ToolExecutor(self.catalog, specs, team=spec.team, agent=spec.name, run_id=run["id"])
+
+    def tool_usage(self, since_iso: str | None = None) -> dict[str, dict[str, int]]:
+        """Custom tool calls per tool name, split by calling team, since the
+        start of the month. Read from the run log, so nothing extra is stored."""
+        return self.store.custom_tool_usage(since_iso or month_start())
 
     def launch(self, team: str, name: str, prompt: str) -> dict:
         """create_run + execute_run, synchronously (used by the CLI)."""

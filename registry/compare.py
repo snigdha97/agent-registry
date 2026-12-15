@@ -53,7 +53,7 @@ class _Timed:
     def __getattr__(self, attr):
         return getattr(self._b, attr)
 
-    def run(self, session_id, prompt, on_event, max_seconds):
+    def run(self, session_id, prompt, on_event, max_seconds, tools=None):
         start = time.monotonic()
 
         def timed(event):
@@ -62,7 +62,7 @@ class _Timed:
             on_event(event)
 
         try:
-            return self._b.run(session_id, prompt, timed, max_seconds)
+            return self._b.run(session_id, prompt, timed, max_seconds, tools=tools)
         finally:
             self.wall_s = time.monotonic() - start
 

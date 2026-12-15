@@ -95,7 +95,7 @@ python -m registry validate examples/rejected-tool-share.yaml
 An agent opts in by reference, the same way it picks built-in tools:
 
 ```yaml
-# agents/eng/ci-failure-triage.yaml (the next step wires this up)
+# agents/eng/ci-failure-triage.yaml
 tools: [bash, read, write, grep]
 custom_tools: [eng/ci_test_history, sre/service_owner_lookup]   # eng's own + one owned by SRE
 ```
@@ -108,7 +108,7 @@ custom_tools: [eng/ci_test_history, sre/service_owner_lookup]   # eng's own + on
 | **Bad input** | Inputs are checked against the tool's schema before the handler runs; failures go back to the agent as `is_error` results. |
 | **Changing a tool** | The definition is copied into each agent that uses it. When SRE edits a tool, the next `registry apply` re-versions every agent that uses it (no edits to those teams' files); sessions already running keep the version they started on. |
 | **Naming** | Tool names are global, snake_case, and can't clash with built-in tool names or the reserved `mcp__` / `ant__` prefixes (the API rejects those). |
-| **Visibility** | `registry tools` shows what exists, who may use it, and which agents use it. |
+| **Visibility** | `registry tools` and `GET /tools?team=eng` show what exists, who may use it, which agents use it, and calls this month per calling team (read from the run log). |
 
 To publish a tool: add `tools/<team>/<name>.yaml` and `<name>.py`, run
 `python -m registry tools` (it reports any catalog problems), try it with
@@ -127,3 +127,58 @@ isn't shared with you.
 A reasonable path is to start a tool as a catalog entry here, and promote it
 to an MCP server once a second consumer outside the platform wants it.
 
+
+## Agents that use shared tools
+
+The platform answers `agent.custom_tool_use` for registered agents with the
+catalog's handlers (`ManagedAgentsBackend.run`, and the same on the
+self-hosted and fake backends). Two sample agents use the catalog:
+
+| Agent | Custom tools |
+|---|---|
+| `eng/ci-failure-triage` | `eng/ci_test_history` (its own team's) and `sre/service_owner_lookup` (SRE's) |
+| `sre/log-triage` | `sre/service_owner_lookup` and `sre/page_oncall` |
+
+### Offline, no key
+
+```bash
+python -m registry apply
+python -m registry run eng/ci-failure-triage --prompt-file examples/ci-failure.log
+python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
+python -m registry tools                                 # now shows calls per team
+python -m registry events <run_id>                       # the custom tool events in the run log
+```
+
+With no credentials, the fake backend plays the same event sequence as the
+real API (`agent.custom_tool_use`, idle with `requires_action`,
+`user.custom_tool_result`) and the **real handlers** run, so the tool results
+in the output are real; only the agent's prose is canned.
+
+### Real runs (personal Console account)
+
+```bash
+cd ~/Documents/PM/agent-registry
+git fetch && git checkout claude/project-thread-2cyr3e && source .venv/bin/activate && pip install -e ".[dev]"
+ant auth login                                           # or: export ANTHROPIC_API_KEY=...
+
+python examples/custom_tools_quickstart.py               # smallest real example
+python -m registry apply                                 # ci-failure-triage and log-triage get a new version
+python -m registry run eng/ci-failure-triage --prompt-file examples/ci-failure.log
+python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
+python -m registry events <run_id>                       # see the custom tool events in the run log
+```
+
+Each run should cost a few cents, like the earlier sample runs. The quickstart
+creates one environment and one agent per run and leaves them; delete them in
+the Console when you're done. `page_oncall` is dry-run unless you set
+`REGISTRY_TOOLS_LIVE=1`, and even then it only writes to `.tool-outbox/`.
+
+## Limits of this sample
+
+- Handlers run inside the registry process. That is fine for a demo and for
+  a small trusted catalog; in production, run each owner's handlers as their
+  own service (or MCP server) so one team's code can't affect another's.
+- While a handler runs, the session waits. Keep handlers fast, and return
+  only the fields the agent needs.
+- The schema check is a small subset of JSON Schema (type, required,
+  properties, enum, additionalProperties, array items).

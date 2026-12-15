@@ -145,12 +145,16 @@ def cmd_tools(args) -> int:
         spec = AgentSpec.from_file(path)
         for ref in spec.custom_tools:
             used_by.setdefault(ref, []).append(spec.key)
+    usage = platform.tool_usage()
     print(f"Shared custom tools in {catalog.root}/\n")
     for ref, tool in sorted(catalog.specs.items()):
         shared = "everyone" if "*" in tool.shared_with else ", ".join(dict.fromkeys([tool.owner, *tool.shared_with]))
+        calls = usage.get(tool.name, {})
+        calls_txt = ", ".join(f"{t} {n}" for t, n in sorted(calls.items())) or "none"
         print(f"{ref}{'  [side effects]' if tool.side_effects else ''}")
         print(f"  usable by:  {shared}")
         print(f"  used by:    {', '.join(used_by.get(ref, [])) or 'no agents yet'}")
+        print(f"  calls this month by team: {calls_txt}")
         print(f"  {' '.join(tool.description.split())[:160]}...\n")
     for err in errors:
         print(f"PROBLEM {err}")

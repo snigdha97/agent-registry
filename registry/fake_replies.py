@@ -138,6 +138,37 @@ REPLIES: dict[str, Callable[[str], str]] = {
 }
 
 
+def fake_tool_calls(agent_name: str | None, prompt: str, specs: dict) -> list[tuple[str, dict]]:
+    """Which custom tools the fake "agent" calls, with inputs taken from the
+    prompt where a rule fits, else the tool's example_input. Real handlers
+    then run on these inputs, so the tool results shown offline are real."""
+    calls: list[tuple[str, dict]] = []
+    failed = re.findall(r"FAILED (\S+?)(?:\s|$)", prompt)
+    if "ci_test_history" in specs and failed:
+        calls.append(("ci_test_history", {"tests": sorted(set(failed))}))
+    if "service_owner_lookup" in specs:
+        upstream = re.search(r"upstream=([\w-]+)", prompt)
+        if failed:
+            calls.append(("service_owner_lookup", {"path": failed[0].split("::")[0]}))
+        elif upstream:
+            calls.append(("service_owner_lookup", {"service": upstream.group(1)}))
+    if "page_oncall" in specs and upstream_still_failing(prompt):
+        svc = re.search(r"upstream=([\w-]+)", prompt)
+        calls.append(("page_oncall", {"service": svc.group(1) if svc else "unknown", "severity": "high",
+                                      "summary": "Upstream errors still firing at the end of the log."}))
+    called = {name for name, _ in calls}
+    for name, spec in specs.items():
+        if name not in called and spec.example_input and not spec.side_effects:
+            calls.append((name, dict(spec.example_input)))
+    return calls
+
+
+def upstream_still_failing(prompt: str) -> bool:
+    """True if the last alert line in the log fired rather than resolved."""
+    alerts = [ln for ln in prompt.splitlines() if "alert fired" in ln or "alert resolved" in ln]
+    return bool(alerts) and "alert fired" in alerts[-1]
+
+
 def fake_reply(agent_name: str | None, prompt: str) -> str:
     body = REPLIES.get(agent_name or "", log_triage)(prompt)
     return f"[fake backend] {body}\n{FOOTER}"

@@ -1,18 +1,22 @@
-"""Shared custom tools: catalog rules, sharing between teams, and running
-handlers through the ToolExecutor."""
+"""Shared custom tools: catalog rules, sharing between teams, and the
+agent.custom_tool_use -> user.custom_tool_result round trip on each backend."""
 
 import json
 from pathlib import Path
 
+import anthropic
+import httpx2
 import pytest
 
 from registry import policy as policy_rules
+from registry.backends import ManagedAgentsBackend
 from registry.service import Platform
 from registry.spec import AgentSpec
 from registry.store import Store
 from registry.tools import ToolCatalog, ToolExecutor, check_input
 
 from .conftest import ROOT
+from .test_managed_agents_backend import FakeManagedAgentsServer
 
 
 @pytest.fixture
@@ -128,3 +132,79 @@ def test_check_input():
     assert check_input(schema, {"a": True, "b": [1], "c": 0}) == [
         "input.a should be integer", "input.b[0] should be string", "input.c is not a known field"]
     assert check_input(schema, {}) == ["input.a is required"]
+
+
+# -- end to end ------------------------------------------------------------------
+
+def test_fake_backend_round_trip_and_usage(platform):
+    for key in ("eng/ci-failure-triage", "sre/log-triage"):
+        platform.register(AgentSpec.from_file(ROOT / f"agents/{key}.yaml"))
+    ci = platform.launch("eng", "ci-failure-triage", (ROOT / "examples/ci-failure.log").read_text())
+    sre = platform.launch("sre", "log-triage", (ROOT / "examples/sample-incident.log").read_text())
+
+    assert '"flake_rate": "0%"' in ci["output"] and '"slack": "#billing-eng"' in ci["output"]
+    assert '"oncall": "dana.k"' in sre["output"]
+    assert "page_oncall" not in sre["output"]  # the incident in the sample log already recovered
+
+    types = [e["type"] for e in platform.store.list_events(ci["id"])]
+    i = types.index("agent.custom_tool_use")
+    assert types[i:i + 4] == ["agent.custom_tool_use", "session.status_idle", "user.custom_tool_result",
+                              "session.status_running"]
+    assert platform.tool_usage() == {"ci_test_history": {"eng": 1},
+                                     "service_owner_lookup": {"eng": 1, "sre": 1}}
+
+
+class CustomToolServer(FakeManagedAgentsServer):
+    def __call__(self, request):
+        if request.url.path == "/v1/sessions/sesn_1/events/stream":
+            self.requests.append((request.method, request.url.path, None))
+            return self.sse([
+                {"id": "sevt_1", "type": "session.status_running"},
+                {"id": "sevt_2", "type": "agent.custom_tool_use", "name": "service_owner_lookup",
+                 "input": {"service": "checkout"}},
+                {"id": "sevt_3", "type": "agent.custom_tool_use", "name": "page_oncall",
+                 "input": {"service": "checkout"}},
+                {"id": "sevt_4", "type": "session.status_idle",
+                 "stop_reason": {"type": "requires_action", "event_ids": ["sevt_2", "sevt_3"]}},
+                {"id": "sevt_5", "type": "agent.message", "content": [{"type": "text", "text": "Owner: checkout"}]},
+                {"id": "sevt_6", "type": "session.status_idle", "stop_reason": {"type": "end_turn"}},
+            ])
+        return super().__call__(request)
+
+
+def test_managed_agents_backend_answers_custom_tool_calls(policy, tmp_path, catalog):
+    server = CustomToolServer()
+    client = anthropic.Anthropic(api_key="test", base_url="http://managed-agents.test", max_retries=0,
+                                 http_client=httpx2.Client(transport=httpx2.MockTransport(server)))
+    platform = Platform(policy, Store(str(tmp_path / "t.db")), ManagedAgentsBackend(client), catalog)
+    platform.register(AgentSpec.from_file(ROOT / "agents/sre/log-triage.yaml"))
+
+    created = next(b for m, p, b in server.requests if p == "/v1/agents")
+    assert [t["name"] for t in created["tools"] if t["type"] == "custom"] == ["service_owner_lookup", "page_oncall"]
+
+    run = platform.launch("sre", "log-triage", "ERROR boom")
+    sent = [b["events"][0] for m, p, b in server.requests if p == "/v1/sessions/sesn_1/events" and m == "POST"]
+    results = [e for e in sent if e["type"] == "user.custom_tool_result"]
+    assert [r["custom_tool_use_id"] for r in results] == ["sevt_2", "sevt_3"]
+    assert results[0]["is_error"] is False and '"team": "checkout"' in results[0]["content"][0]["text"]
+    assert results[1]["is_error"] is True and "input.severity is required" in results[1]["content"][0]["text"]
+    assert run["status"] == "completed"
+
+
+def test_selfhosted_backend_runs_the_same_shared_tools(policy, tmp_path, catalog):
+    from .test_selfhosted_backend import ScriptedMessagesAPI, make_backend, text, tool_use
+
+    api = ScriptedMessagesAPI([
+        ([tool_use(1, "service_owner_lookup", {"service": "payments-gw"})], "tool_use"),
+        ([text("Owner: payments, on call dana.k")], "end_turn"),
+    ])
+    platform = Platform(policy, Store(str(tmp_path / "t.db")), make_backend(api, tmp_path), catalog)
+    platform.register(AgentSpec.from_file(ROOT / "agents/sre/log-triage.yaml"))
+    run = platform.launch("sre", "log-triage", "ERROR payments-gw timeout")
+
+    assert run["status"] == "completed"
+    result = api.requests[1]["messages"][-1]["content"][0]
+    assert result["tool_use_id"] == "toolu_1" and result["is_error"] is False
+    assert '"oncall": "dana.k"' in result["content"]
+    types = [e["type"] for e in platform.store.list_events(run["id"])]
+    assert "agent.custom_tool_use" in types and "user.custom_tool_result" in types

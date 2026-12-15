@@ -197,3 +197,18 @@ class Store:
              "payload": json.loads(r["payload"])}
             for r in rows
         ]
+
+    def custom_tool_usage(self, since_iso: str) -> dict[str, dict[str, int]]:
+        """{tool name: {calling team: calls}} from `agent.custom_tool_use` events."""
+        with self._tx() as c:
+            rows = c.execute(
+                """SELECT r.team, json_extract(e.payload, '$.name') AS tool, COUNT(*) AS n
+                   FROM run_events e JOIN runs r ON r.id = e.run_id
+                   WHERE e.type = 'agent.custom_tool_use' AND r.created_at >= ?
+                   GROUP BY r.team, tool""",
+                (since_iso,),
+            ).fetchall()
+        usage: dict[str, dict[str, int]] = {}
+        for r in rows:
+            usage.setdefault(r["tool"], {})[r["team"]] = r["n"]
+        return usage
