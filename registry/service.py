@@ -11,6 +11,8 @@ platform guarantees:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 import uuid
@@ -22,6 +24,7 @@ from . import policy as policy_rules
 from .backends import Backend, FakeBackend, ManagedAgentsBackend
 from .spec import AgentSpec, Policy, usd_to_cents
 from .store import Store, now_iso
+from .tools import ToolCatalog
 
 
 class PolicyViolation(Exception):
@@ -90,10 +93,11 @@ def backend_from_env() -> Backend:
 
 
 class Platform:
-    def __init__(self, policy: Policy, store: Store, backend: Backend):
+    def __init__(self, policy: Policy, store: Store, backend: Backend, catalog: ToolCatalog | None = None):
         self.policy = policy
         self.store = store
         self.backend = backend
+        self.catalog = catalog if catalog is not None else ToolCatalog.from_dir()
         self._launch_lock = threading.Lock()
 
     @classmethod
@@ -117,16 +121,21 @@ class Platform:
 
     # -- registry ------------------------------------------------------------
     def validate(self, spec: AgentSpec) -> list[str]:
-        return policy_rules.validate(spec, self.policy)
+        return policy_rules.validate(spec, self.policy, self.catalog)
 
     def register(self, spec: AgentSpec) -> RegisterResult:
         errors = self.validate(spec)
         if errors:
             raise PolicyViolation(errors)
 
-        payload = policy_rules.to_agent_payload(spec)
+        payload = policy_rules.to_agent_payload(spec, self.catalog)
         existing = self.store.get_agent(spec.team, spec.name)
+        # Include the shared tools' definitions, so a change to a tool another
+        # team owns re-versions this agent on the next apply.
         spec_hash = spec.spec_hash()
+        if spec.custom_tools:
+            tools_json = json.dumps([t for t in payload["tools"] if t["type"] == "custom"], sort_keys=True)
+            spec_hash = hashlib.sha256((spec_hash + tools_json).encode()).hexdigest()[:16]
 
         if existing and existing["spec_hash"] == spec_hash:
             return RegisterResult(spec.key, existing["remote_id"], existing["version"], "unchanged")

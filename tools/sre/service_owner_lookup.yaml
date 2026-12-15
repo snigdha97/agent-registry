@@ -1,0 +1,27 @@
+# Owned by SRE, used by every team. SRE keeps the service catalog, so SRE owns
+# the tool that reads it; other teams' agents call it instead of each writing
+# their own copy.
+name: service_owner_lookup
+owner: sre
+shared_with: ["*"]
+description: |
+  Look up who owns a service or a source path, using the SRE service catalog.
+  Use it when you need to know which team to tag on a review, who is on call
+  for a failing service, or where the runbook is. Pass either `service`
+  (a service name as it appears in logs, e.g. "payments-gw" or
+  "payments-gateway") or `path` (a repo file path such as
+  "app/billing/invoices.py"); one of the two is enough. Returns the service
+  name, owning team, Slack channel, current on-call, tier and runbook URL, or
+  `found: false` with the known service names if nothing matches.
+input_schema:
+  type: object
+  properties:
+    service:
+      type: string
+      description: Service name or alias, as seen in logs or alerts.
+    path:
+      type: string
+      description: A file path in the monorepo; matched against each service's code paths.
+  additionalProperties: false
+example_input:
+  service: payments-gateway

@@ -1,0 +1,24 @@
+# Owned by the eng productivity team, shared with SRE as well.
+name: ci_test_history
+owner: eng
+shared_with: [sre]
+description: |
+  Get the recent CI history of one or more tests on the main branch: how many
+  of the last runs passed and failed, the flake rate, and when the test last
+  failed. Use it to decide whether a failing test is flaky or newly broken:
+  a test with a 0% flake rate that just started failing points at the
+  change or its environment, not at flakiness. Pass pytest node ids such as
+  "tests/test_billing.py::test_invoice_due_date_timezone". Unknown tests come
+  back with `known: false`.
+input_schema:
+  type: object
+  properties:
+    tests:
+      type: array
+      items:
+        type: string
+      description: Pytest node ids, at most 20.
+  required: [tests]
+  additionalProperties: false
+example_input:
+  tests: ["tests/test_billing.py::test_invoice_due_date_timezone"]
