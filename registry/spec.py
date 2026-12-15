@@ -89,6 +89,9 @@ class Policy(BaseModel):
     limits: Limits = Field(default_factory=Limits)
     environment: EnvironmentPolicy = Field(default_factory=EnvironmentPolicy)
     teams: dict[str, TeamPolicy]
+    # One monthly pool for every eval run (registry eval), across teams, so
+    # evaluating an agent never uses up the owning team's budget.
+    eval_monthly_budget_usd: Decimal = Decimal("10")
 
     @classmethod
     def from_file(cls, path: str | Path) -> "Policy":

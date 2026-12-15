@@ -1,0 +1,22 @@
+diff --git a/app/importer.py b/app/importer.py
+index 7a8b9c0..1d2e3f4 100644
+--- a/app/importer.py
++++ b/app/importer.py
+@@ -1,9 +1,17 @@
+ import csv
+ from pathlib import Path
+ 
+ 
+-def import_file(path: Path) -> list[dict]:
+-    with open(path, newline="") as f:
+-        return list(csv.DictReader(f))
++def import_dir(directory: Path) -> list[dict]:
++    """Read every CSV in a directory (thousands of files per nightly run)."""
++    rows = []
++    for path in sorted(directory.glob("*.csv")):
++        f = open(path, newline="")
++        reader = csv.DictReader(f)
++        for row in reader:
++            row["source_file"] = path.name
++            rows.append(row)
++    return rows

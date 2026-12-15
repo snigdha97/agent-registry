@@ -1,0 +1,17 @@
+id: 05-admin-route-auth-removed
+source: synthesized
+input: input.diff
+tags:
+- security
+- blocking
+expect:
+  verdict: Request changes
+  must_find:
+  - what: auth decorators removed from admin delete
+    keywords:
+    - login_required
+    - admin_required
+    - auth
+    - unauthenticated
+    - permission
+    file: app/routes/admin.py

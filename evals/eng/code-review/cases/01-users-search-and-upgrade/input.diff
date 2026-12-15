@@ -1,0 +1,45 @@
+diff --git a/app/routes/users.py b/app/routes/users.py
+index 3f1a2b4..9c7d0e1 100644
+--- a/app/routes/users.py
++++ b/app/routes/users.py
+@@ -1,12 +1,38 @@
+ import sqlite3
++import requests
+ from flask import Blueprint, jsonify, request
+ 
+ bp = Blueprint("users", __name__)
+ DB_PATH = "app.db"
++BILLING_API_KEY = "sk_live_51Hx9kQ2eZvKYlo2C8mNpRt"
+ 
+ 
+ def get_db():
+     return sqlite3.connect(DB_PATH)
+ 
+ 
+ @bp.route("/users/<int:user_id>")
+ def get_user(user_id):
+     row = get_db().execute("SELECT id, name, email FROM users WHERE id = ?", (user_id,)).fetchone()
+     return jsonify(dict(zip(["id", "name", "email"], row)))
++
++
++@bp.route("/users/search")
++def search_users():
++    name = request.args.get("name", "")
++    query = f"SELECT id, name, email FROM users WHERE name LIKE '%{name}%'"
++    rows = get_db().execute(query).fetchall()
++    return jsonify([dict(zip(["id", "name", "email"], r)) for r in rows])
++
++
++@bp.route("/users/<int:user_id>/upgrade", methods=["POST"])
++def upgrade_user(user_id):
++    plan = request.json["plan"]
++    try:
++        resp = requests.post(
++            "https://billing.example.com/v1/subscriptions",
++            headers={"Authorization": f"Bearer {BILLING_API_KEY}"},
++            json={"user_id": user_id, "plan": plan},
++        )
++        get_db().execute("UPDATE users SET plan = ? WHERE id = ?", (plan, user_id))
++    except:
++        pass
++    return jsonify({"ok": True})

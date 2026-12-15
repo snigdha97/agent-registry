@@ -7,6 +7,8 @@
     python -m registry events <run_id>
     python -m registry show <run_id>               # readable summary + timeline of one run
     python -m registry audit                       # policy, budget and tool refusals
+    python -m registry eval eng/code-review --reps 2   # run an eval suite on the current backend
+    python -m registry evals                       # past eval runs and their scores
     python -m registry budgets
     python -m registry serve
     python -m registry compare --all
@@ -135,6 +137,42 @@ def cmd_events(args) -> int:
             print(json.dumps(e["payload"]))
         else:
             print(f"{e['seq']:>4}  {e['type']}")
+    return 0
+
+
+def cmd_eval(args) -> int:
+    from . import evals
+
+    platform = _platform()
+    suite = evals.Suite.load(args.suite, args.evals_dir)
+    case_ids = args.cases.split(",") if args.cases else None
+    print(f"eval {suite.key} on {platform.backend.name}: "
+          f"{len([c for c in suite.cases if not case_ids or c.id in case_ids])} cases x {args.reps} reps")
+
+    def progress(case, rep, passed, checks, run):
+        failed = [c["name"] for c in checks if not c["passed"]]
+        print(f"  {'PASS' if passed else 'FAIL'}  {case.id} #{rep}  {run.get('id') or ''}"
+              + (f"  failed: {', '.join(failed)}" if failed else ""))
+
+    eval_id = evals.run_suite(platform, suite, reps=args.reps, agents_dir=args.agents_dir, label=args.label,
+                              case_ids=case_ids, progress=progress)
+    card = evals.scorecard(platform.store.list_eval_results(eval_id))
+    print(f"\n{eval_id}: {card['passed']}/{card['results']} passed ({card['pass_rate']}%), "
+          f"cost {cents_to_usd(card['cost_cents'])}, median time {_secs(card['median_duration_ms'])}")
+    for tag, pct in card["by_tag"].items():
+        print(f"  {tag:<12} {pct}%")
+    return 0
+
+
+def cmd_evals(args) -> int:
+    from . import evals
+
+    store = _platform().store
+    for ev in store.list_eval_runs(args.suite):
+        card = evals.scorecard(store.list_eval_results(ev["id"]))
+        print(f"{ev['id']}  {ev['suite']:<20} {ev['runtime']:<14} v{ev['agent_version'] or '?'}  "
+              f"{card['passed']:>3}/{card['results']:<3} {str(card['pass_rate']) + '%':>5}  "
+              f"{cents_to_usd(card['cost_cents']):>7}  {ev['started_at']}  {ev['label'] or ''}")
     return 0
 
 
@@ -267,6 +305,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--kind", choices=["policy_rejected", "budget_refused", "tool_denied", "tool_blocked"])
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("eval", help="run an eval suite (evals/<team>/<agent>) on the current backend")
+    p.add_argument("suite", help="team/name, e.g. eng/code-review")
+    p.add_argument("--reps", type=int, default=1, help="runs per case (more reps, less noise)")
+    p.add_argument("--cases", help="comma-separated case ids to run (default: all)")
+    p.add_argument("--label", help="a note shown with the results, e.g. 'shorter system prompt'")
+    p.add_argument("--evals-dir", default="evals")
+    p.add_argument("--agents-dir", default="agents")
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("evals", help="list past eval runs and their scores")
+    p.add_argument("--suite")
+    p.set_defaults(func=cmd_evals)
 
     p = sub.add_parser("budgets", help="show each team's spend this month")
     p.set_defaults(func=cmd_budgets)

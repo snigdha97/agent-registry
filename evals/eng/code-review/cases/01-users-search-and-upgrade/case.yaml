@@ -1,0 +1,27 @@
+id: 01-users-search-and-upgrade
+source: synthesized
+input: input.diff
+tags:
+- security
+- blocking
+expect:
+  verdict: Request changes
+  must_find:
+  - what: SQL injection in search
+    keywords:
+    - injection
+    - parameteri
+    file: app/routes/users.py
+  - what: hard-coded billing key
+    keywords:
+    - hard-coded
+    - hardcoded
+    - hard coded
+    - secret
+    - credential
+  - what: bare except hides failures
+    keywords:
+    - except
+  - what: HTTP call without timeout
+    keywords:
+    - timeout

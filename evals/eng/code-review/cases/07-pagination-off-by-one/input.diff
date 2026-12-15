@@ -1,0 +1,16 @@
+diff --git a/app/pagination.py b/app/pagination.py
+index 6f7a8b9..0c1d2e3 100644
+--- a/app/pagination.py
++++ b/app/pagination.py
+@@ -1,10 +1,14 @@
+-def paginate(items: list, page: int, page_size: int = 20) -> list:
+-    """Return one page of items. Pages start at 1."""
+-    start = (page - 1) * page_size
+-    return items[start:start + page_size]
++def paginate(items: list, page: int, page_size: int = 20) -> dict:
++    """Return one page of items and whether another page follows. Pages start at 1."""
++    if page < 1:
++        raise ValueError("page starts at 1")
++    start = (page - 1) * page_size
++    chunk = items[start:start + page_size + 1]
++    return {"items": chunk, "has_next": len(items) > start + page_size}

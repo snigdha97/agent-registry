@@ -37,6 +37,10 @@ environment:
     allow_package_managers: true
     allow_mcp_servers: true
 
+# Monthly pool for eval runs (`registry eval`), shared by all teams, so
+# evaluating an agent never uses up the owning team's budget.
+eval_monthly_budget_usd: 10.00
+
 # Teams that may register agents, with their monthly spend cap.
 teams:
   sre:

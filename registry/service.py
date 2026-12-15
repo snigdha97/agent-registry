@@ -178,6 +178,18 @@ class Platform:
             "remaining_cents": max(monthly - spent - reserved, 0),
         }
 
+    def eval_budget(self) -> dict:
+        """The shared monthly pool eval runs draw from, instead of team budgets."""
+        monthly = usd_to_cents(self.policy.eval_monthly_budget_usd)
+        spent, reserved = self.store.team_spend(None, month_start(), purpose="eval")
+        return {
+            "team": "evals",
+            "monthly_cents": monthly,
+            "spent_cents": spent,
+            "reserved_cents": reserved,
+            "remaining_cents": max(monthly - spent - reserved, 0),
+        }
+
     # -- runs ----------------------------------------------------------------
     def create_run(self, team: str, name: str, prompt: str, purpose: str = "run") -> dict:
         """Admit a run: check budget, reserve its cap, open the session.
@@ -189,15 +201,15 @@ class Platform:
         spec = AgentSpec.model_validate_json(agent["spec_json"])
 
         with self._launch_lock:  # check-and-reserve must be atomic
-            budget = self.team_budget(team)
+            budget = self.eval_budget() if purpose == "eval" else self.team_budget(team)
             cap = min(policy_rules.run_budget_cents(spec, self.policy), budget["remaining_cents"])
             if cap <= 0:
                 self.store.log_decision(
-                    "budget_refused", team, name, spent_cents=budget["spent_cents"],
+                    "budget_refused", team, name, pool=budget["team"], spent_cents=budget["spent_cents"],
                     reserved_cents=budget["reserved_cents"], monthly_cents=budget["monthly_cents"],
                 )
                 raise BudgetExceeded(
-                    f"team '{team}' has no budget left this month "
+                    f"{'the eval pool' if purpose == 'eval' else 'team ' + repr(team)} has no budget left this month "
                     f"(spent {budget['spent_cents']}c + reserved {budget['reserved_cents']}c "
                     f"of {budget['monthly_cents']}c)"
                 )
