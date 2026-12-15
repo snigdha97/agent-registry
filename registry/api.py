@@ -163,6 +163,25 @@ def create_app(platform: Platform | None = None, extra_dbs: list[str] | None = N
             raise HTTPException(404, "run not found")
         return html_page
 
+    @app.get("/ui/evals", response_class=HTMLResponse)
+    def evals_view(platform: P):
+        return dashboard.evals_page(sources(platform))
+
+    @app.get("/ui/evals/{eval_id}", response_class=HTMLResponse)
+    def eval_view(eval_id: str, platform: P):
+        html_page = dashboard.eval_run_page(sources(platform), eval_id)
+        if html_page is None:
+            raise HTTPException(404, "eval run not found")
+        return html_page
+
+    @app.get("/evals")
+    def list_evals(platform: P, suite: str | None = None):
+        """Eval runs in the platform's own database, with their scorecards."""
+        from . import evals
+
+        return [{**ev, "scorecard": evals.scorecard(platform.store.list_eval_results(ev["id"]))}
+                for ev in platform.store.list_eval_runs(suite)]
+
     @app.get("/ui/refusals", response_class=HTMLResponse)
     def refusals_view(platform: P, kind: str = ""):
         return dashboard.refusals_page(sources(platform), kind)

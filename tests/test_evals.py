@@ -75,3 +75,30 @@ def test_eval_runs_use_their_own_budget_pool(platform, policy, suite):
     assert platform.team_budget("eng")["spent_cents"] == 0
     with pytest.raises(BudgetExceeded):
         platform.launch("eng", "code-review", "x", purpose="eval")
+
+
+def test_evals_pages_compare_runtimes(platform, policy, suite, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from registry.api import create_app
+    from registry.backends import FakeBackend
+    from registry.service import Platform
+    from registry.store import Store
+
+    evals.run_suite(platform, suite, reps=1, agents_dir=ROOT / "agents")
+    # A second runtime's database (another fake, standing in for a real one).
+    other = Platform(policy, Store(str(tmp_path / "registry-other.db")), FakeBackend())
+    other.backend.name = "other"
+    evals.run_suite(other, suite, reps=2, agents_dir=ROOT / "agents", label="second runtime")
+
+    c = TestClient(create_app(platform, extra_dbs=[str(tmp_path / "registry-other.db")]))
+    page = c.get("/ui/evals").text
+    assert "eng/code-review: latest score per runtime" in page
+    assert "rt-fake" in page and "rt-other" in page
+    assert "1/1" in page and "2/2" in page  # case-by-runtime cells
+    assert "REGISTRY_BACKEND=managed-agents" in page  # hint for the runtime not evaluated yet
+
+    eval_id = other.store.list_eval_runs()[0]["id"]
+    detail = c.get(f"/ui/evals/{eval_id}").text
+    assert "05-admin-route-auth-removed" in detail and "second runtime" in detail
+    assert c.get("/evals").json()[0]["scorecard"]["results"] == 12

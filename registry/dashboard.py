@@ -21,6 +21,7 @@ import os
 import statistics
 from pathlib import Path
 
+from . import evals as evals_mod
 from . import runlog
 from .spec import cents_to_usd
 from .store import Store
@@ -113,6 +114,19 @@ class RunSources:
             if run:
                 return self._tag(path, run), [ev["payload"] for ev in store.list_events(run_id)]
         return None
+
+    def eval_runs(self) -> list[dict]:
+        """Every eval run in every store, newest first, each with its results and scorecard."""
+        rows = []
+        for path, store in self.stores:
+            for ev in store.list_eval_runs():
+                results = store.list_eval_results(ev["id"])
+                rows.append({**ev, "source": path, "results": results, "card": evals_mod.scorecard(results)})
+        rows.sort(key=lambda ev: ev["started_at"], reverse=True)
+        return rows
+
+    def eval_run(self, eval_id: str) -> dict | None:
+        return next((ev for ev in self.eval_runs() if ev["id"] == eval_id), None)
 
     def decisions(self, limit: int = 200) -> list[dict]:
         rows = []
@@ -214,9 +228,17 @@ padding:7px 10px;border-bottom:1px solid var(--line);background:var(--card)}
 .note{font-size:12px;color:var(--muted);margin-top:8px}
 dl.meta{display:grid;grid-template-columns:160px 1fr;gap:4px 12px;margin:0} dl.meta dt{color:var(--muted)}
 .pass{color:var(--ok);font-weight:600} .fail{color:var(--bad);font-weight:600}
+td.cell{text-align:center;font-weight:600;font-variant-numeric:tabular-nums} td.c-all{background:#dcfce7;color:#166534}
+td.c-none{background:#fee2e2;color:#991b1b} td.c-some{background:#fef3c7;color:#92400e}
+@media (prefers-color-scheme:dark){td.c-all{background:#14532d;color:#bbf7d0} td.c-none{background:#7f1d1d;color:#fecaca}
+td.c-some{background:#78350f;color:#fde68a}}
+.score{display:flex;align-items:center;gap:8px} .score .bar{flex:1;max-width:140px}
+details summary{cursor:pointer;color:var(--accent)} details pre{white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace;
+background:var(--chip);padding:8px;border-radius:6px;margin:6px 0 0}
+ul.checks{margin:0;padding:0;list-style:none} ul.checks li{font-size:12px}
 """
 
-NAV = [("/", "Overview"), ("/ui/runs", "Runs"), ("/ui/refusals", "Refusals")]
+NAV = [("/", "Overview"), ("/ui/runs", "Runs"), ("/ui/evals", "Evals"), ("/ui/refusals", "Refusals")]
 
 
 def page(title: str, active: str, body: str) -> str:
@@ -440,3 +462,121 @@ def refusals_page(sources: RunSources, kind: str = "") -> str:
             + ("<table><tr><th>When (UTC)</th><th>What</th><th>Agent</th><th>Run</th><th>Detail</th></tr>"
                + table_rows + "</table>" if rows else "<p class=muted>Nothing refused yet.</p>"))
     return page("Refusals", "/ui/refusals", body)
+
+
+# -- evals -----------------------------------------------------------------------
+
+KNOWN_RUNTIMES = ["managed-agents", "self-hosted"]
+
+
+def _pct(p) -> str:
+    return "–" if p is None else f"{p}%"
+
+
+def _score(p) -> str:
+    if p is None:
+        return "–"
+    return f"<div class=score><b>{p}%</b><div class=bar><span style='width:{p}%'></span></div></div>"
+
+
+def _cell(passed: int, total: int) -> str:
+    cls = "c-all" if passed == total else ("c-none" if passed == 0 else "c-some")
+    return f"<td class='cell {cls}'>{passed}/{total}</td>"
+
+
+def evals_page(sources: RunSources) -> str:
+    every = sources.eval_runs()
+    if not every:
+        body = ("<h1>Evals</h1><p class=sub>No eval runs yet.</p><div class=card>Run one offline:"
+                "<pre>REGISTRY_BACKEND=fake python -m registry eval eng/code-review --reps 2</pre></div>")
+        return page("Evals", "/ui/evals", body)
+    parts = ["<h1>Evals</h1><p class=sub>Each suite runs one agent over fixed cases and grades every answer with "
+             "code checks. Same cases, same graders, whatever the runtime, so scores line up side by side.</p>"]
+    for suite in sorted({ev["suite"] for ev in every}):
+        runs = [ev for ev in every if ev["suite"] == suite]
+        latest: dict[str, dict] = {}
+        for ev in runs:  # newest first, so the first per runtime is its latest
+            latest.setdefault(ev["runtime"], ev)
+        tags = sorted({t for ev in latest.values() for t in ev["card"]["by_tag"]})
+        head = "".join(f"<th class=n>{e(t)}</th>" for t in tags)
+        rows = []
+        for rt, ev in sorted(latest.items()):
+            c = ev["card"]
+            rows.append(
+                f"<tr><td>{runtime_chip(rt)}</td><td>{_score(c['pass_rate'])}<span class=muted>{c['passed']}/{c['results']} "
+                f"answers</span></td>" + "".join(f"<td class=n>{_pct(c['by_tag'].get(t))}</td>" for t in tags)
+                + f"<td class=n>{usd(c['cost_cents'])}</td><td class=n>{secs(c['median_duration_ms'])}</td>"
+                f"<td class=n>{num(c['input_tokens'])} / {num(c['output_tokens'])}</td>"
+                f"<td><a href='/ui/evals/{e(ev['id'])}'>{e(ev['started_at'][:16].replace('T', ' '))}</a>"
+                f"<br><span class=muted>v{ev['agent_version'] or '?'} · {ev['reps']} rep(s)"
+                f"{' · ' + e(ev['label']) if ev['label'] else ''}</span></td></tr>")
+        missing = [rt for rt in KNOWN_RUNTIMES if rt not in latest]
+        hint = "".join(
+            f"<p class=note>{runtime_chip(rt)} not evaluated yet. On your machine: "
+            f"<code>REGISTRY_BACKEND={e(rt)} python -m registry eval {e(suite)} --reps 2</code></p>" for rt in missing)
+        parts.append(
+            f"<h2>{e(suite)}: latest score per runtime</h2><table><tr><th>Runtime</th><th>Pass rate</th>{head}"
+            "<th class=n>Cost</th><th class=n>Median time</th><th class=n>Tokens in / out</th><th>Run</th></tr>"
+            + "".join(rows) + f"</table>{hint}")
+
+        # Case by runtime: which cases each runtime gets right.
+        rts = sorted(latest)
+        case_ids = sorted({r["case_id"] for ev in latest.values() for r in ev["results"]})
+        matrix = []
+        for cid in case_ids:
+            tags_for = next((r["tags"] for ev in latest.values() for r in ev["results"] if r["case_id"] == cid), [])
+            cells = []
+            for rt in rts:
+                rs = [r for r in latest[rt]["results"] if r["case_id"] == cid]
+                cells.append(_cell(sum(r["passed"] for r in rs), len(rs)) if rs else "<td class=cell>–</td>")
+            matrix.append(f"<tr><td>{e(cid)}</td><td class=muted>{e(', '.join(tags_for))}</td>{''.join(cells)}</tr>")
+        parts.append(
+            "<h2>Cases by runtime</h2><table><tr><th>Case</th><th>Tags</th>"
+            + "".join(f"<th class=cell>{runtime_chip(rt)}</th>" for rt in rts) + "</tr>" + "".join(matrix) + "</table>"
+            "<p class=note>Each cell is answers passed out of reps. Open a run above to see why a case failed.</p>")
+
+        hist = "".join(
+            f"<tr><td><a href='/ui/evals/{e(ev['id'])}'><code>{e(ev['id'])}</code></a></td><td>{runtime_chip(ev['runtime'])}</td>"
+            f"<td>v{ev['agent_version'] or '?'}</td><td>{e(ev['label'] or '')}</td><td class=n>{_pct(ev['card']['pass_rate'])}</td>"
+            f"<td class=n>{ev['card']['passed']}/{ev['card']['results']}</td><td class=n>{usd(ev['card']['cost_cents'])}</td>"
+            f"<td class=muted>{e(ev['started_at'][:16].replace('T', ' '))}</td></tr>" for ev in runs)
+        parts.append("<h2>History</h2><table><tr><th>Eval run</th><th>Runtime</th><th>Agent version</th><th>Label</th>"
+                     "<th class=n>Pass rate</th><th class=n>Passed</th><th class=n>Cost</th><th>Started (UTC)</th></tr>"
+                     + hist + "</table>")
+    if any(ev["runtime"] == "fake" for ev in every):
+        parts.append("<p class=note>The fake runtime answers with a few regex rules, not a model. Its score shows "
+                     "the harness works, not how good Claude is.</p>")
+    return page("Evals", "/ui/evals", "".join(parts))
+
+
+def eval_run_page(sources: RunSources, eval_id: str) -> str | None:
+    ev = sources.eval_run(eval_id)
+    if ev is None:
+        return None
+    c = ev["card"]
+    tags = "".join(f"<div class='card kpi'><div class=l>{e(t)}</div><div class=v>{_pct(p)}</div></div>"
+                   for t, p in c["by_tag"].items())
+    rows = []
+    for r in ev["results"]:
+        checks = "".join(f"<li class={'pass' if ch['passed'] else 'fail'}>{'✓' if ch['passed'] else '✗'} "
+                         f"<span style='font-weight:400;color:var(--fg)'>{e(ch['name'])}</span>"
+                         f"<span class=muted> {e(ch['detail'] or '')}</span></li>" for ch in r["checks"])
+        answer = (f"<details><summary>Answer</summary><pre>{e(r['output'] or '')}</pre></details>"
+                  if r.get("output") else "")
+        run_link = (f"<a href='/ui/runs/{e(r['run_id'])}'><code>{e(r['run_id'])}</code></a>" if r["run_id"] else "–")
+        rows.append(f"<tr><td>{e(r['case_id'])}<br><span class=muted>#{r['rep']} · {e(', '.join(r['tags']))}</span></td>"
+                    f"<td class={'pass' if r['passed'] else 'fail'}>{'pass' if r['passed'] else 'fail'}</td>"
+                    f"<td><ul class=checks>{checks}</ul>{answer}</td><td>{run_link}</td>"
+                    f"<td class=n>{usd(r['cost_cents'])}</td><td class=n>{secs(r['duration_ms'])}</td></tr>")
+    body = (f"<p class=sub><a href='/ui/evals'>← Evals</a></p><h1>{e(ev['suite'])} on {runtime_chip(ev['runtime'])}</h1>"
+            f"<p class=sub><code>{e(ev['id'])}</code> · agent v{ev['agent_version'] or '?'} · {ev['reps']} rep(s) · "
+            f"{e(ev['started_at'])}{' · ' + e(ev['label']) if ev['label'] else ''}</p>"
+            f"<div class=grid><div class='card kpi'><div class=l>Pass rate</div><div class=v>{_pct(c['pass_rate'])}</div>"
+            f"<div class=l>{c['passed']} of {c['results']} answers</div></div>"
+            f"<div class='card kpi'><div class=l>Cost</div><div class=v>{usd(c['cost_cents'])}</div>"
+            f"<div class=l>{e(RUNTIMES.get(ev['runtime'], {}).get('cost', 'reported by backend'))}</div></div>"
+            f"<div class='card kpi'><div class=l>Median time per case</div><div class=v>{secs(c['median_duration_ms'])}</div></div>"
+            f"</div><h2>Pass rate by tag</h2><div class=grid>{tags}</div>"
+            "<h2>Cases</h2><table><tr><th>Case</th><th>Result</th><th>Checks</th><th>Run</th><th class=n>Cost</th>"
+            "<th class=n>Time</th></tr>" + "".join(rows) + "</table>")
+    return page(ev["id"], "/ui/evals", body)
