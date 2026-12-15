@@ -113,6 +113,16 @@ Offline, the fake backend answers each agent with a small rule-based analysis of
 
 In a real setup the engineering agents would be triggered from your code host instead of the CLI: a PR webhook calls `POST /agents/eng/code-review/runs` with the diff, and a CI failure hook does the same for `ci-failure-triage`. Managed Agents can also mount the repository itself into the session (a `github_repository` resource) so the agent can read beyond the diff and run the tests; that is a natural next step for this sample.
 
+## Custom tools
+
+A custom tool is a tool the agent can call but your code runs, so internal systems and their credentials stay out of the sandbox. Start with the one-file example:
+
+```bash
+python examples/custom_tools_quickstart.py --dry-run
+```
+
+How it works: [docs/custom-tools.md](docs/custom-tools.md).
+
 ## Running against Claude Managed Agents
 
 ```bash
