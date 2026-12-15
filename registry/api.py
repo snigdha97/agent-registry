@@ -6,7 +6,6 @@ this would come from your SSO / service identity instead.
 """
 
 
-import html
 from typing import Annotated
 
 import yaml
@@ -14,17 +13,22 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Re
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ValidationError
 
+from . import dashboard, runlog
 from .service import BudgetExceeded, NotFound, Platform, PolicyViolation
-from .spec import AgentSpec, cents_to_usd
+from .spec import AgentSpec
 
 
 class RunRequest(BaseModel):
     prompt: str
 
 
-def create_app(platform: Platform | None = None) -> FastAPI:
+def create_app(platform: Platform | None = None, extra_dbs: list[str] | None = None) -> FastAPI:
+    """`extra_dbs`: more run databases for the dashboard to read (other
+    runtimes). Defaults to REGISTRY_DASHBOARD_DBS when the platform comes from
+    the environment, and to none when a platform is passed in (tests)."""
     app = FastAPI(title="Agent Registry", version="0.1.0")
     app.state.platform = platform or Platform.from_env()
+    extra_paths = extra_dbs if extra_dbs is not None else ([] if platform is not None else None)
 
     def get_platform() -> Platform:
         return app.state.platform
@@ -125,53 +129,42 @@ def create_app(platform: Platform | None = None) -> FastAPI:
             if team is None or t.usable_by(team)
         ]
 
+    @app.get("/runs/{run_id}/summary")
+    def get_run_summary(run_id: str, platform: P):
+        run = platform.store.get_run(run_id)
+        if run is None:
+            raise HTTPException(404, "run not found")
+        events = [ev["payload"] for ev in platform.store.list_events(run_id)]
+        return {"run": run, "summary": runlog.summarize(events), "tool_calls": runlog.tool_calls(events),
+                "console_url": runlog.console_url(run)}
+
+    @app.get("/audit")
+    def audit(platform: P, team: str | None = None, kind: str | None = None, limit: int = 100):
+        """What the platform refused: policy rejections, budget refusals, denied or blocked tool calls."""
+        return platform.store.list_decisions(team, kind, limit)
+
+    # -- dashboard -----------------------------------------------------------
+    def sources(platform: Platform) -> dashboard.RunSources:
+        return dashboard.RunSources(platform.store, extra_paths)
+
     @app.get("/", response_class=HTMLResponse)
-    def dashboard(platform: P):
-        return render_dashboard(platform)
+    def overview(platform: P):
+        return dashboard.overview(platform, sources(platform))
+
+    @app.get("/ui/runs", response_class=HTMLResponse)
+    def runs_view(platform: P, runtime: str = "", team: str = "", agent: str = "", purpose: str = "",
+                  status: str = ""):
+        return dashboard.runs_page(sources(platform), runtime, team, agent, purpose, status)
+
+    @app.get("/ui/runs/{run_id}", response_class=HTMLResponse)
+    def run_view(run_id: str, platform: P):
+        html_page = dashboard.run_page(sources(platform), run_id)
+        if html_page is None:
+            raise HTTPException(404, "run not found")
+        return html_page
+
+    @app.get("/ui/refusals", response_class=HTMLResponse)
+    def refusals_view(platform: P, kind: str = ""):
+        return dashboard.refusals_page(sources(platform), kind)
 
     return app
-
-
-def render_dashboard(platform: Platform) -> str:
-    e = html.escape
-    team_rows = []
-    for t in sorted(platform.policy.teams):
-        b = platform.team_budget(t)
-        used = b["spent_cents"] + b["reserved_cents"]
-        pct = min(100, round(100 * used / b["monthly_cents"])) if b["monthly_cents"] else 0
-        team_rows.append(
-            f"<tr><td>{e(t)}</td><td>{cents_to_usd(b['spent_cents'])}</td>"
-            f"<td>{cents_to_usd(b['reserved_cents'])}</td><td>{cents_to_usd(b['monthly_cents'])}</td>"
-            f"<td><div class=bar><span style='width:{pct}%'></span></div></td></tr>"
-        )
-    agent_rows = [
-        f"<tr><td>{e(a['team'])}/{e(a['name'])}</td><td><code>{e(a['remote_id'])}</code></td>"
-        f"<td>v{a['version']}</td><td>{e(a['updated_at'])}</td></tr>"
-        for a in platform.store.list_agents()
-    ]
-    run_rows = [
-        f"<tr><td><a href='/runs/{e(r['id'])}/events'>{e(r['id'])}</a></td>"
-        f"<td>{e(r['team'])}/{e(r['agent'])}</td><td class='s-{e(r['status'])}'>{e(r['status'])}</td>"
-        f"<td>{cents_to_usd(r['cost_cents'] or 0)} / {cents_to_usd(r['budget_cents'])}</td>"
-        f"<td>{e(r['created_at'])}</td></tr>"
-        for r in platform.store.list_runs(limit=25)
-    ]
-    empty = "<tr><td colspan=5 class=muted>none yet</td></tr>"
-    return f"""<!doctype html><html><head><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><title>Agent Registry</title>
-<style>
-:root{{--bg:#fafaf9;--fg:#1c1917;--muted:#78716c;--line:#e7e5e4;--accent:#2563eb;--bad:#dc2626;--warn:#d97706;--ok:#16a34a}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#1c1917;--fg:#f5f5f4;--muted:#a8a29e;--line:#44403c}}}}
-body{{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif;margin:0 auto;max-width:960px;padding:24px 16px}}
-h1{{font-size:20px}} h2{{font-size:15px;margin-top:28px}} table{{width:100%;border-collapse:collapse}}
-td,th{{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}} th{{color:var(--muted);font-weight:500}}
-.muted{{color:var(--muted)}} a{{color:var(--accent)}} code{{font-size:12px}}
-.bar{{background:var(--line);height:8px;border-radius:4px;min-width:80px}} .bar span{{display:block;height:8px;border-radius:4px;background:var(--accent)}}
-.s-completed{{color:var(--ok)}} .s-failed{{color:var(--bad)}} .s-budget_reached{{color:var(--warn)}}
-</style></head><body>
-<h1>Agent Registry</h1><p class=muted>Backend: {e(platform.backend.name)}</p>
-<h2>Team budgets (this month)</h2><table><tr><th>Team</th><th>Spent</th><th>Reserved</th><th>Cap</th><th>Used</th></tr>{''.join(team_rows) or empty}</table>
-<h2>Registered agents</h2><table><tr><th>Agent</th><th>Managed Agents ID</th><th>Version</th><th>Updated</th></tr>{''.join(agent_rows) or empty}</table>
-<h2>Recent runs</h2><table><tr><th>Run</th><th>Agent</th><th>Status</th><th>Cost / cap</th><th>Started</th></tr>{''.join(run_rows) or empty}</table>
-</body></html>"""
-
