@@ -44,6 +44,9 @@ class ManagedAgentsBackend:
     or an `ant auth login` profile), never from code or config files."""
 
     name = "managed-agents"
+    # Where a run's cost comes from: Managed Agents reports usage.list_cost on
+    # the session, and enforces the session budget itself.
+    cost_source = "reported by Managed Agents"
 
     def __init__(self, client=None):
         if client is None:
@@ -158,6 +161,7 @@ class FakeBackend:
     """
 
     name = "fake"
+    cost_source = "fixed fake cost"
     FAKE_RUN_COST_CENTS = 23
 
     def __init__(self):

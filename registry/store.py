@@ -54,7 +54,32 @@ CREATE TABLE IF NOT EXISTS run_events (
     PRIMARY KEY (run_id, seq),
     UNIQUE (run_id, event_id)
 );
+CREATE TABLE IF NOT EXISTS platform_events (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at      TEXT NOT NULL,
+    kind    TEXT NOT NULL,      -- policy_rejected | budget_refused | tool_denied | tool_blocked
+    team    TEXT,
+    agent   TEXT,
+    run_id  TEXT,
+    detail  TEXT NOT NULL       -- JSON
+);
+CREATE INDEX IF NOT EXISTS platform_events_at ON platform_events (at);
 """
+
+# Columns added after the first release. Applied with ALTER TABLE so existing
+# databases keep working; a fresh database gets them the same way.
+RUN_COLUMNS = {
+    "runtime": "TEXT",                 # backend that ran it: managed-agents | self-hosted | fake | ...
+    "purpose": "TEXT DEFAULT 'run'",   # run | eval
+    "input_tokens": "INTEGER",         # includes cache reads and writes
+    "output_tokens": "INTEGER",
+    "model_requests": "INTEGER",
+    "tool_calls": "INTEGER",
+    "tool_errors": "INTEGER",
+    "duration_ms": "INTEGER",
+    "first_action_ms": "INTEGER",      # time until the agent's first event
+    "cost_source": "TEXT",             # where cost_cents came from, see Backend.cost_source
+}
 
 
 def now_iso() -> str:
@@ -68,6 +93,10 @@ class Store:
         self._lock = threading.Lock()
         with self._tx() as c:
             c.executescript(SCHEMA)
+            have = {r["name"] for r in c.execute("PRAGMA table_info(runs)")}
+            for col, decl in RUN_COLUMNS.items():
+                if col not in have:
+                    c.execute(f"ALTER TABLE runs ADD COLUMN {col} {decl}")
 
     @contextmanager
     def _tx(self):
@@ -116,12 +145,14 @@ class Store:
             )
 
     # -- runs ----------------------------------------------------------------
-    def create_run(self, run_id: str, team: str, agent: str, agent_version: int, prompt: str, budget_cents: int) -> None:
+    def create_run(self, run_id: str, team: str, agent: str, agent_version: int, prompt: str, budget_cents: int,
+                   runtime: str | None = None, purpose: str = "run") -> None:
         with self._tx() as c:
             c.execute(
-                """INSERT INTO runs (id, team, agent, agent_version, status, prompt, budget_cents, created_at)
-                   VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)""",
-                (run_id, team, agent, agent_version, prompt, budget_cents, now_iso()),
+                """INSERT INTO runs (id, team, agent, agent_version, status, prompt, budget_cents, created_at,
+                                     runtime, purpose)
+                   VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)""",
+                (run_id, team, agent, agent_version, prompt, budget_cents, now_iso(), runtime, purpose),
             )
 
     def update_run(self, run_id: str, **fields) -> None:
@@ -136,14 +167,17 @@ class Store:
             row = c.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_runs(self, team: str | None = None, limit: int = 50) -> list[dict]:
+    def list_runs(self, team: str | None = None, limit: int = 50, purpose: str | None = None) -> list[dict]:
+        where, args = [], []
+        if team:
+            where.append("team = ?")
+            args.append(team)
+        if purpose:
+            where.append("COALESCE(purpose, 'run') = ?")
+            args.append(purpose)
+        sql = "SELECT * FROM runs" + (" WHERE " + " AND ".join(where) if where else "")
         with self._tx() as c:
-            if team:
-                rows = c.execute(
-                    "SELECT * FROM runs WHERE team = ? ORDER BY created_at DESC LIMIT ?", (team, limit)
-                ).fetchall()
-            else:
-                rows = c.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+            rows = c.execute(sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*args, limit)).fetchall()
         return [dict(r) for r in rows]
 
     def team_spend(self, team: str, since_iso: str) -> tuple[int, int]:
@@ -197,6 +231,30 @@ class Store:
              "payload": json.loads(r["payload"])}
             for r in rows
         ]
+
+    # -- platform decisions --------------------------------------------------
+    def log_decision(self, kind: str, team: str | None = None, agent: str | None = None,
+                     run_id: str | None = None, **detail) -> None:
+        """Record something the platform refused or blocked, so it shows up in
+        the audit log next to the runs that did happen."""
+        with self._tx() as c:
+            c.execute(
+                "INSERT INTO platform_events (at, kind, team, agent, run_id, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                (now_iso(), kind, team, agent, run_id, json.dumps(detail)),
+            )
+
+    def list_decisions(self, team: str | None = None, kind: str | None = None, limit: int = 100) -> list[dict]:
+        where, args = [], []
+        if team:
+            where.append("team = ?")
+            args.append(team)
+        if kind:
+            where.append("kind = ?")
+            args.append(kind)
+        sql = "SELECT * FROM platform_events" + (" WHERE " + " AND ".join(where) if where else "")
+        with self._tx() as c:
+            rows = c.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
+        return [{**dict(r), "detail": json.loads(r["detail"])} for r in rows]
 
     def custom_tool_usage(self, since_iso: str) -> dict[str, dict[str, int]]:
         """{tool name: {calling team: calls}} from `agent.custom_tool_use` events."""
