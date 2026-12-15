@@ -174,7 +174,7 @@ def cmd_tools_call(args) -> int:
         return 2
     tool_input = json.loads(args.input) if args.input else dict(tool.example_input)
     executor = ToolExecutor(platform.catalog, [tool], team=args.team, agent="cli", run_id="manual",
-                            dry_run=None if args.live else True)
+                            dry_run=None if args.live else True, services=platform.tool_services())
     output, is_error = executor(tool.name, tool_input)
     print(f"{tool.ref} as team '{args.team}' input={json.dumps(tool_input)}")
     print(("ERROR " if is_error else "") + output)

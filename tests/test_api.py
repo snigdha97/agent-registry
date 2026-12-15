@@ -64,6 +64,9 @@ def test_budget_exhausted_is_402(platform, policy):
 def test_tools_catalog_over_http(platform):
     client = client_for(platform)
     assert [t["ref"] for t in client.get("/tools").json()] == [
-        "eng/ci_test_history", "sre/page_oncall", "sre/service_owner_lookup"]
+        "ai-platform/snow_add_work_note", "data-platform/get_dag_run_status", "data-platform/trigger_backfill",
+        "eng/ci_test_history", "platform/check_agent_change", "platform/get_policy", "platform/get_team_budget",
+        "platform/list_shared_tools", "sre/page_oncall", "sre/service_owner_lookup"]
     assert [t["ref"] for t in client.get("/tools", params={"team": "growth"}).json()] == [
-        "sre/service_owner_lookup"]
+        "data-platform/get_dag_run_status", "platform/check_agent_change", "platform/get_policy",
+        "platform/get_team_budget", "platform/list_shared_tools", "sre/service_owner_lookup"]

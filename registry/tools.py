@@ -78,6 +78,9 @@ class ToolContext:
     run_id: str
     dry_run: bool
     data_dir: Path
+    # Platform lookups a handler may use, e.g. "team_budget": team -> budget
+    # dict. Empty when a tool is called outside a running platform.
+    services: dict[str, Callable] = field(default_factory=dict)
 
 
 Handler = Callable[[dict, ToolContext], Any]
@@ -151,7 +154,8 @@ class ToolCatalog:
 
 def check_input(schema: dict, value: Any, path: str = "input") -> list[str]:
     """A small JSON Schema subset check (type, required, properties, enum,
-    additionalProperties). The model usually sends valid input, but a handler
+    additionalProperties, pattern, minLength/maxLength, minimum/maximum,
+    maxItems). The model usually sends valid input, but a handler
     that other teams' agents call should never trust it blindly."""
     errors: list[str] = []
     types = {"object": dict, "string": str, "integer": int, "number": (int, float),
@@ -162,6 +166,20 @@ def check_input(schema: dict, value: Any, path: str = "input") -> list[str]:
         return [f"{path} should be {expected}"]
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path} must be one of {schema['enum']}")
+    if isinstance(value, str):
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"{path} does not match {schema['pattern']}")
+        if len(value) < schema.get("minLength", 0):
+            errors.append(f"{path} is shorter than {schema['minLength']} characters")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            errors.append(f"{path} is longer than {schema['maxLength']} characters")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path} must be at least {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path} must be at most {schema['maximum']}")
+    if isinstance(value, list) and "maxItems" in schema and len(value) > schema["maxItems"]:
+        errors.append(f"{path} has more than {schema['maxItems']} items")
     if expected == "object":
         props = schema.get("properties", {})
         for key in schema.get("required", []):
@@ -197,12 +215,13 @@ class ToolExecutor:
     """
 
     def __init__(self, catalog: ToolCatalog, specs: list[ToolSpec], *, team: str, agent: str,
-                 run_id: str, dry_run: bool | None = None):
+                 run_id: str, dry_run: bool | None = None, services: dict[str, Callable] | None = None):
         self.catalog = catalog
         self.specs = {s.name: s for s in specs}
         self.team, self.agent, self.run_id = team, agent, run_id
         self.dry_run = (os.environ.get("REGISTRY_TOOLS_LIVE") != "1") if dry_run is None else dry_run
         self.calls: list[ToolCall] = []
+        self.services = services or {}
 
     def __call__(self, name: str, tool_input: dict) -> tuple[str, bool]:
         start = time.monotonic()
@@ -223,7 +242,7 @@ class ToolExecutor:
             return "Error: invalid input: " + "; ".join(problems), True
         ctx = ToolContext(tool=spec.ref, caller_team=self.team, caller_agent=self.agent, run_id=self.run_id,
                           dry_run=self.dry_run and spec.side_effects,
-                          data_dir=self.catalog.root / spec.owner / "data")
+                          data_dir=self.catalog.root / spec.owner / "data", services=self.services)
         try:
             result = self.catalog.handler(spec)(tool_input, ctx)
         except Exception as exc:

@@ -1,0 +1,37 @@
+# Owned by data platform and NOT shared: a backfill rewrites partitions and
+# spends warehouse money, so only data platform's own agents may request one.
+# Other teams ask in #data-platform. Dry run unless REGISTRY_TOOLS_LIVE=1.
+name: trigger_backfill
+owner: data-platform
+shared_with: [data-platform]
+side_effects: true
+description: |
+  Request an Airflow backfill of one DAG for a date range of at most 7 days.
+  Only use this after the cause of the failure is fixed and a human has asked
+  for the backfill; never use it to "retry until green". `reason` must say
+  what was fixed. Calling it twice with the same DAG and dates returns the
+  existing request instead of starting a second backfill. Returns the
+  request id and the dates it covers; in dry-run mode nothing is started.
+input_schema:
+  type: object
+  properties:
+    dag_id:
+      type: string
+      pattern: "^[A-Za-z0-9_.-]{1,250}$"
+    start_date:
+      type: string
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+    end_date:
+      type: string
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+    reason:
+      type: string
+      minLength: 20
+      maxLength: 500
+  required: [dag_id, start_date, end_date, reason]
+  additionalProperties: false
+example_input:
+  dag_id: feature_store__daily_user_features
+  start_date: "2026-12-06"
+  end_date: "2026-12-07"
+  reason: Schema fix merged in PR 812; re-run the two failed partitions.

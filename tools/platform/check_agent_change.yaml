@@ -1,0 +1,25 @@
+# Owned by the agent platform team, shared with everyone so teams can run the
+# same checks on their own PR before asking for review.
+name: check_agent_change
+owner: platform
+shared_with: ["*"]
+description: |
+  Run the platform's mechanical checks on a pull request that adds or changes
+  agent specs (agents/<team>/*.yaml) or shared tools (tools/<team>/*): policy
+  validation against the catalog as it would be after merge, sharing rules,
+  side-effect labelling, dry-run and idempotency in handlers, input schema
+  strictness, HTTP timeouts, swallowed errors, hard-coded secrets, duplicate
+  tools, budget fit, and whether the PR shows tests or a dry run. Pass the PR
+  id. Returns structured findings (level, area, file, message) and a
+  suggested verdict. It does not judge prompt quality or intent; you do.
+input_schema:
+  type: object
+  properties:
+    pr:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,80}$"
+      description: The PR id from the first line of the review request.
+  required: [pr]
+  additionalProperties: false
+example_input:
+  pr: dag-failure-enricher

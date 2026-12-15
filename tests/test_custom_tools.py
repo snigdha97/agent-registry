@@ -32,7 +32,10 @@ def spec(**overrides) -> AgentSpec:
 # -- catalog and policy -------------------------------------------------------
 
 def test_shipped_catalog_is_valid(catalog, policy):
-    assert set(catalog.specs) == {"sre/service_owner_lookup", "sre/page_oncall", "eng/ci_test_history"}
+    assert set(catalog.specs) == set([
+        "ai-platform/snow_add_work_note", "data-platform/get_dag_run_status", "data-platform/trigger_backfill",
+        "eng/ci_test_history", "platform/check_agent_change", "platform/get_policy", "platform/get_team_budget",
+        "platform/list_shared_tools", "sre/page_oncall", "sre/service_owner_lookup"])
     assert catalog.validate(set(policy.teams)) == []
 
 

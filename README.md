@@ -9,6 +9,7 @@ It shows three things a platform team usually has to answer for, and then compar
 | **Self-serve onboarding** | A team writes one YAML file (model, system prompt, tools, MCP servers, per-run budget) and submits it. No SDK code. |
 | **Central control** | Every spec is checked against `config/policy.yaml` (allowed models, tools, MCP hosts, limits) before anything is created on Managed Agents. Rejections list every problem at once. |
 | **Shared custom tools** | One team publishes a tool once (`tools/<team>/<name>.yaml` + a Python handler); other teams' agents list it in `custom_tools`. Sharing rules are checked at register time and on every call. See [docs/custom-tools.md](docs/custom-tools.md). |
+| **Reviewing agent changes** | `platform/agent-code-review` reviews PRs that add agents or shared tools, using the platform's own shared tools (policy, catalog, budgets). See [docs/agent-code-review.md](docs/agent-code-review.md). |
 | **Cost and visibility** | Each team has a monthly cap. Every run gets a hard Managed Agents session budget sized to fit what is left, and every session event is logged against the run. |
 
 ## Architecture
@@ -58,13 +59,17 @@ flowchart LR
 
 ```
 config/policy.yaml          platform rules + team budgets (owned by the platform team)
+agents/platform/agent-code-review.yaml  reviews PRs that add or change agents and shared tools
+agents/ai-platform/dag-failure-enricher.yaml  work notes on auto-opened DAG failure incidents
 agents/eng/*.yaml                  engineering agents: code review, CI failure triage, dependency upgrades
 agents/sre/log-triage.yaml         incident log triage (Claude Opus 5.5)
 agents/growth/weekly-metrics.yaml  metrics CSV summary (Claude Sonnet 5.5)
 tools/<team>/                      shared custom tools: definition (.yaml) + handler (.py), by owning team
 examples/                          sample inputs, specs that fail policy, custom_tools_quickstart.py
+examples/agent-prs/                sample PRs for the agent reviewer (one clean, two with planted problems)
 docs/managed-vs-self-hosted.md     comparison of the two runtimes
 docs/custom-tools.md               how custom tools work and how teams share them
+docs/agent-code-review.md          the agent that reviews agent and tool PRs
 registry/
   spec.py                   AgentSpec and Policy models
   policy.py                 validation + Managed Agents payload translation
@@ -72,6 +77,7 @@ registry/
   backends.py               ManagedAgentsBackend (real SDK) and FakeBackend (offline)
   selfhosted.py             SelfHostedBackend: own agent loop + local sandbox
   tools.py                  shared custom tool catalog, sharing rules, ToolExecutor
+  agent_review.py           mechanical checks on agent/tool PRs (behind platform/check_agent_change)
   compare.py                run the same agents on several backends
   store.py                  SQLite store
   api.py                    FastAPI app + HTML dashboard
@@ -99,6 +105,8 @@ With no Claude credentials available, the platform uses `FakeBackend`, which ret
 
 | Agent | Model | Per-run cap | Input it expects | What it returns |
 |---|---|---|---|---|
+| `platform/agent-code-review` | Claude Opus 5.5, high effort | $1.00 | A PR that adds or changes agents or shared tools (`examples/agent-prs/*.diff`) | One review comment: findings by area (tools, prompt, cost, tool code, evidence) and a verdict |
+| `ai-platform/dag-failure-enricher` | Claude Sonnet 5.5 | $0.40 | An auto-opened DAG failure incident (`examples/dag-failure-alert.txt`) | One work note on the incident: failed task, root-cause line, next step (dry run by default) |
 | `eng/code-review` | Claude Opus 5.5, high effort | $1.00 | A unified diff (`examples/code-review.diff`) | Blocking / should-fix / nit findings with file:line and a fix, plus a verdict |
 | `eng/ci-failure-triage` | Claude Sonnet 5.5 | $0.40 | A failed CI log (`examples/ci-failure.log`) | Failing tests, root-cause line, classification (bug, flaky, env, dependency) and the smallest fix |
 | `eng/dependency-upgrade-review` | Claude Sonnet 5.5 | $0.40 | A requirements diff with changelog notes (`examples/dependency-update.diff`) | Per-package bump type and risk, merge order, what to test |
@@ -126,12 +134,17 @@ Custom tools let an agent call internal systems through code the platform runs, 
 | `sre/service_owner_lookup` | SRE | every team | `eng/ci-failure-triage`, `sre/log-triage` |
 | `eng/ci_test_history` | eng | eng, SRE | `eng/ci-failure-triage` |
 | `sre/page_oncall` (side effects, dry run by default) | SRE | SRE only | `sre/log-triage` |
+| `data-platform/get_dag_run_status` | data platform | every team | `ai-platform/dag-failure-enricher` |
+| `data-platform/trigger_backfill` (side effects) | data platform | data platform only | none yet |
+| `ai-platform/snow_add_work_note` (side effects) | AI platform | AI platform only | `ai-platform/dag-failure-enricher` |
+| `platform/check_agent_change`, `get_policy`, `list_shared_tools`, `get_team_budget` | platform | every team | `platform/agent-code-review` |
 
 ```bash
 python examples/custom_tools_quickstart.py --dry-run   # smallest example: one agent, one tool
 python -m registry tools                               # catalog, sharing, calls per team
 python -m registry tools call sre/service_owner_lookup --as eng --input '{"service": "billing"}'
 python -m registry validate examples/rejected-tool-share.yaml   # eng can't use SRE's paging tool
+python -m registry run platform/agent-code-review --prompt-file examples/agent-prs/dag-auto-fixer.diff
 ```
 
 Details, the event flow, and when to use an MCP server instead: [docs/custom-tools.md](docs/custom-tools.md).
@@ -187,8 +200,8 @@ curl -X POST localhost:8000/agents/sre/log-triage/runs -H 'X-Team: sre' \
 
 ## Onboarding a new team
 
-1. Platform team adds the team to `config/policy.yaml` with a `monthly_budget_usd` (the sample has `sre`, `growth` and `eng`).
-2. The team adds `agents/<team>/<name>.yaml` in a PR. CI runs `python -m registry validate agents/**/*.yaml`.
+1. Platform team adds the team to `config/policy.yaml` with a `monthly_budget_usd` (the sample has `sre`, `growth`, `eng`, `platform`, `ai-platform` and `data-platform`).
+2. The team adds `agents/<team>/<name>.yaml` in a PR. CI runs `python -m registry validate agents/**/*.yaml`, and `platform/agent-code-review` comments on the PR.
 3. On merge, CI runs `python -m registry apply`.
 
 ## Tests

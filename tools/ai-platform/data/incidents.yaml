@@ -1,0 +1,10 @@
+# Stand-in for ServiceNow. Incidents auto-opened by DAG failure alerts.
+incidents:
+  INC0048213:
+    state: New
+    short_description: "Airflow DAG failed: feature_store__daily_user_features"
+    assignment_group: AI Platform - Feature Store
+  INC0047990:
+    state: Resolved
+    short_description: "Airflow DAG failed: model_registry__nightly_sync"
+    assignment_group: MLOps - Model Registry

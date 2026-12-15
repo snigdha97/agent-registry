@@ -257,7 +257,12 @@ class Platform:
         if not spec.custom_tools:
             return None
         specs = [t for t in (self.catalog.get(ref) for ref in spec.custom_tools) if t is not None]
-        return ToolExecutor(self.catalog, specs, team=spec.team, agent=spec.name, run_id=run["id"])
+        return ToolExecutor(self.catalog, specs, team=spec.team, agent=spec.name, run_id=run["id"],
+                            services=self.tool_services())
+
+    def tool_services(self) -> dict:
+        """Platform lookups handed to tool handlers (see ToolContext.services)."""
+        return {"team_budget": self.team_budget, "policy": lambda: self.policy, "catalog": lambda: self.catalog}
 
     def tool_usage(self, since_iso: str | None = None) -> dict[str, dict[str, int]]:
         """Custom tool calls per tool name, split by calling team, since the

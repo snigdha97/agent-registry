@@ -1,0 +1,20 @@
+# Owned by the agent platform team, shared with everyone: any team's agent
+# (or a team's own spec-writing helper) can read the rules it must pass.
+name: get_policy
+owner: platform
+shared_with: ["*"]
+description: |
+  Read the agent platform's policy: allowed models, allowed built-in tools,
+  allowed MCP hosts, limits (max run budget, default run budget, max run
+  minutes, max custom tools) and onboarded teams with their monthly budgets.
+  Use it to check whether an agent spec is within the rules, or to quote the
+  exact rule in a review. Pass `section` to get one part; omit it for all.
+input_schema:
+  type: object
+  properties:
+    section:
+      type: string
+      enum: [models, tools, mcp_hosts, limits, teams, all]
+  additionalProperties: false
+example_input:
+  section: limits

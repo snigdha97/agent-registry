@@ -1,0 +1,24 @@
+# Owned by the agent platform team, shared with everyone.
+name: list_shared_tools
+owner: platform
+shared_with: ["*"]
+description: |
+  List the shared custom tool catalog: each tool's owner, which teams may use
+  it, whether it has side effects, and what it does. Pass `team` to see
+  whether that team may use each tool, and `query` (a few words describing
+  what you need) to rank tools by how well they match. Use it before
+  writing a new tool, to find one to reuse, and in reviews, to spot a new tool
+  that duplicates an existing one or an agent asking for a restricted tool.
+input_schema:
+  type: object
+  properties:
+    team:
+      type: string
+      maxLength: 64
+    query:
+      type: string
+      maxLength: 200
+  additionalProperties: false
+example_input:
+  team: ai-platform
+  query: airflow dag run status

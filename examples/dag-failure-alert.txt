@@ -1,0 +1,7 @@
+ServiceNow incident INC0048213 (auto-opened by DAG failure alert)
+Short description: Airflow DAG failed: feature_store__daily_user_features
+Assignment group: AI Platform - Feature Store
+Opened: 2026-12-08 02:45 UTC
+dag_id: feature_store__daily_user_features
+run_id: scheduled__2026-12-08T02:00:00+00:00
+SLA: 06:00 UTC (at risk)

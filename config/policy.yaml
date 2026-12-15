@@ -45,3 +45,12 @@ teams:
     monthly_budget_usd: 20.00
   eng:
     monthly_budget_usd: 100.00
+  # The agent platform team itself (owns the registry's own review agent).
+  platform:
+    monthly_budget_usd: 40.00
+  # AI platform: data engineers working with MLOps and the data platform.
+  ai-platform:
+    monthly_budget_usd: 60.00
+  # Data platform: owns Airflow and the DAG tools other teams reuse.
+  data-platform:
+    monthly_budget_usd: 40.00
