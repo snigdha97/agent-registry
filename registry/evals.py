@@ -134,7 +134,7 @@ def grade_tools(expect: dict, events: list[dict]) -> list[dict]:
         checks.append({"name": "no tool errors", "passed": not errs,
                        "detail": "; ".join(f"{c['name']}: {c['output']}" for c in errs)[:200]})
     if expect.get("every_call_answered"):
-        open_calls = [c["name"] for c in calls if c["kind"] == "custom" and c["output"] is None]
+        open_calls = [c["name"] for c in calls if c["kind"] == "custom" and c["output"] is None and not c["denied"]]
         checks.append({"name": "every custom tool call got a result", "passed": not open_calls,
                        "detail": ", ".join(open_calls)})
     return checks

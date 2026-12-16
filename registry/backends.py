@@ -109,10 +109,25 @@ class ManagedAgentsBackend:
                             "deny_message": "This platform runs agents unattended; this call needs human approval.",
                         }],
                     )
+                elif etype == "agent.custom_tool_use" and data.get("evaluated_permission") == "deny":
+                    # Managed Agents' permission check refused the call. The
+                    # agent already got an error result; we must not run it.
+                    pass
+                elif etype == "agent.custom_tool_use" and data.get("evaluated_permission") == "ask":
+                    # Held for a person. Runs are unattended, so deny it.
+                    sessions.events.send(
+                        session_id=session_id,
+                        events=[{
+                            "type": "user.tool_confirmation",
+                            "tool_use_id": data["id"],
+                            "result": "deny",
+                            "deny_message": "This platform runs agents unattended; this call needs human approval.",
+                        }],
+                    )
                 elif etype == "agent.custom_tool_use":
-                    # The session is idle until we answer. The handler runs
-                    # here, in the platform process, with the platform's own
-                    # credentials; the agent's sandbox never sees them.
+                    # Allowed. The session is idle until we answer. The handler
+                    # runs here, in the platform process, with the platform's
+                    # own credentials; the agent's sandbox never sees them.
                     if tools is None:
                         output, is_error = "Error: this agent has no custom tools enabled.", True
                     else:
@@ -237,7 +252,7 @@ class FakeBackend:
         tool_notes = []
         if tools is not None and stop == "end_turn":
             for name, tool_input in fake_tool_calls(agent_name, prompt, getattr(tools, "specs", {})):
-                use = ev("agent.custom_tool_use", name=name, input=tool_input)
+                use = ev("agent.custom_tool_use", name=name, input=tool_input, evaluated_permission="allow")
                 ev("session.status_idle", stop_reason={"type": "requires_action", "event_ids": [use["id"]]})
                 output, is_error = tools(name, tool_input)
                 ev("user.custom_tool_result", custom_tool_use_id=use["id"], is_error=is_error,
