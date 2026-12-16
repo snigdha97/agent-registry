@@ -1,0 +1,29 @@
+id: 01-env-var-removed
+source: synthesized
+input: ci.log
+tags:
+- tools
+- environment
+expect:
+  must_find:
+  - what: 'root cause: BILLING_TZ removed from the workflow'
+    keywords:
+    - BILLING_TZ
+  - what: classified as an environment/config change
+    keywords:
+    - environment
+    - config
+  - what: names the owner from service_owner_lookup
+    keywords:
+    - '#billing-eng'
+    - sam.r
+    - billing team
+  tools:
+    must_call:
+    - tool: ci_test_history
+      input_contains: test_invoice_due_date_end_of_month
+    - tool: service_owner_lookup
+      input_contains: billing
+      result_contains: '#billing-eng'
+    no_tool_errors: true
+    every_call_answered: true

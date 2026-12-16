@@ -76,7 +76,21 @@ python -m registry eval eng/code-review --reps 2   # eval suite on the current b
 python -m registry evals                           # past eval runs
 ```
 
-Eval suites live in `evals/<team>/<agent>/` (see [evals/eng/code-review/README.md](evals/eng/code-review/README.md)). Eval runs draw on `eval_monthly_budget_usd` in `config/policy.yaml`, not on the team's budget.
+Four eval suites, all runnable on any runtime:
+
+| Suite | What it checks |
+|---|---|
+| `platform/guarantees` | The registry itself: policy rejects bad specs and private tools, team budgets refuse runs, the runtime stops a session at its cap, shared custom tools make the round trip, sharing rules hold at call time, side-effect tools stay dry runs, the run log is complete. Runs in a scratch database so it never touches real budgets. |
+| `eng/code-review` | Finds planted bugs, right verdict, no false alarms (12 cases) |
+| `eng/ci-failure-triage` | Right classification, and calls the shared `ci_test_history` and `service_owner_lookup` tools with the right input (3 cases) |
+| `sre/log-triage` | Right cause and owner, and calls `page_oncall` only while the incident is ongoing, as a dry run (2 cases) |
+
+```bash
+python -m registry eval platform/guarantees
+python -m registry eval eng/ci-failure-triage
+```
+
+Agent suites live in `evals/<team>/<agent>/` (see [evals/eng/code-review/README.md](evals/eng/code-review/README.md)). Eval runs draw on `eval_monthly_budget_usd` in `config/policy.yaml`, not on the team's budget.
 
 ![Evals page, offline fake backend](docs/screenshots/evals.png)
 

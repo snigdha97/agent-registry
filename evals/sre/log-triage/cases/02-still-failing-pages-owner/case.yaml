@@ -1,0 +1,20 @@
+id: 02-still-failing-pages-owner
+source: synthesized
+input: incident.log
+tags:
+- tools
+- page
+expect:
+  must_find:
+  - what: 'earliest cause: missing timeout config'
+    keywords:
+    - PAYMENT_PROVIDER_TIMEOUT_MS
+  tools:
+    must_call:
+    - tool: service_owner_lookup
+      input_contains: payments
+    - tool: page_oncall
+      input_contains: payments
+      result_contains: dry run
+    no_tool_errors: true
+    every_call_answered: true

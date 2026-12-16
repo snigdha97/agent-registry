@@ -1,0 +1,44 @@
+2026-11-27T18:04:11Z ##[group]Run actions/checkout@v4
+2026-11-27T18:04:13Z ##[endgroup]
+2026-11-27T18:04:13Z ##[group]Run actions/setup-python@v5 with python-version 3.12
+2026-11-27T18:04:21Z ##[endgroup]
+2026-11-27T18:04:21Z ##[group]Run pip install -r requirements.txt -r requirements-dev.txt
+2026-11-27T18:04:58Z Successfully installed freezegun-1.5.1 pytest-8.3.3 python-dateutil-2.9.0 billing-core-0.14.0
+2026-11-27T18:04:58Z ##[endgroup]
+2026-11-27T18:04:58Z ##[group]Run pytest -q --maxfail=5
+2026-11-27T18:05:01Z ============================= test session starts ==============================
+2026-11-27T18:05:01Z collected 214 items
+2026-11-27T18:05:09Z tests/test_auth.py ..........................                                  [ 12%]
+2026-11-27T18:05:14Z tests/test_billing.py ...........F.F........                                   [ 23%]
+2026-11-27T18:05:20Z tests/test_reports.py ..................................................      [ 47%]
+2026-11-27T18:05:31Z tests/test_users.py .................................................................. [ 78%]
+2026-11-27T18:05:38Z tests/test_webhooks.py ..............................................     [100%]
+2026-11-27T18:05:38Z =================================== FAILURES ===================================
+2026-11-27T18:05:38Z ______________________ test_invoice_due_date_end_of_month ______________________
+2026-11-27T18:05:38Z
+2026-11-27T18:05:38Z     @freeze_time("2026-02-01 06:30:00")  # UTC
+2026-11-27T18:05:38Z     def test_invoice_due_date_end_of_month():
+2026-11-27T18:05:38Z         invoice = create_invoice(customer_id=7, terms_days=30)
+2026-11-27T18:05:38Z >       assert invoice.due_date == date(2026, 3, 2)
+2026-11-27T18:05:38Z E       AssertionError: assert datetime.date(2026, 3, 3) == datetime.date(2026, 3, 2)
+2026-11-27T18:05:38Z
+2026-11-27T18:05:38Z tests/test_billing.py:88: AssertionError
+2026-11-27T18:05:38Z ______________________ test_invoice_due_date_timezone _________________________
+2026-11-27T18:05:38Z
+2026-11-27T18:05:38Z     @freeze_time("2026-07-01 05:30:00")  # UTC
+2026-11-27T18:05:38Z     def test_invoice_due_date_timezone():
+2026-11-27T18:05:38Z         invoice = create_invoice(customer_id=7, terms_days=1)
+2026-11-27T18:05:38Z >       assert invoice.due_date == date(2026, 7, 1)
+2026-11-27T18:05:38Z E       AssertionError: assert datetime.date(2026, 7, 2) == datetime.date(2026, 7, 1)
+2026-11-27T18:05:38Z
+2026-11-27T18:05:38Z tests/test_billing.py:101: AssertionError
+2026-11-27T18:05:38Z ----------------------------- Captured log call ------------------------------
+2026-11-27T18:05:38Z WARNING  billing.invoices:invoices.py:42 BILLING_TZ not set, using UTC
+2026-11-27T18:05:38Z =========================== short test summary info ============================
+2026-11-27T18:05:38Z FAILED tests/test_billing.py::test_invoice_due_date_end_of_month - AssertionError: assert datetime.date(2026, 3, 3) == datetime.date(2026, 3, 2)
+2026-11-27T18:05:38Z FAILED tests/test_billing.py::test_invoice_due_date_timezone - AssertionError: assert datetime.date(2026, 7, 2) == datetime.date(2026, 7, 1)
+2026-11-27T18:05:38Z ======================== 2 failed, 212 passed in 37.02s ========================
+2026-11-27T18:05:38Z ##[error]Process completed with exit code 1.
+2026-11-27T18:05:38Z ##[group]Post job cleanup
+2026-11-27T18:05:39Z Note: the workflow file changed in this push: removed `env: BILLING_TZ: America/Los_Angeles` from the test job
+2026-11-27T18:05:39Z ##[endgroup]

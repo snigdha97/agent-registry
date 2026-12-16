@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import evals as evals_mod
 from . import runlog
+from .platform_evals import SCRATCH_SUFFIX
 from .spec import cents_to_usd
 from .store import Store
 
@@ -67,7 +68,10 @@ class RunSources:
     def __init__(self, primary: Store, extra_paths: list[str] | None = None):
         self.stores: list[tuple[str, Store]] = [(primary.path, primary)]
         seen = {os.path.realpath(primary.path)} if primary.path != ":memory:" else set()
-        for path in extra_paths if extra_paths is not None else self._paths_from_env():
+        paths = list(extra_paths if extra_paths is not None else self._paths_from_env())
+        if primary.path != ":memory:":
+            paths.append(str(Path(primary.path).with_name(Path(primary.path).stem + SCRATCH_SUFFIX)))
+        for path in paths:
             real = os.path.realpath(path)
             if real in seen or not os.path.isfile(path):
                 continue
@@ -85,11 +89,16 @@ class RunSources:
     def _runtime_from_path(path: str) -> str | None:
         # registry-<backend>.db / compare-<backend>.db, for runs logged before
         # the runtime column existed.
-        stem = Path(path).stem
+        stem = Path(path).name.split(".")[0]
         for prefix in ("registry-", "compare-"):
             if stem.startswith(prefix):
                 return stem[len(prefix):]
         return None
+
+    def _visible(self):
+        """Stores whose runs and refusals count. The platform-guarantees
+        scratch databases only back links from the Evals page."""
+        return [(p, s) for p, s in self.stores if not p.endswith(SCRATCH_SUFFIX)]
 
     def _tag(self, path: str, run: dict) -> dict:
         run = dict(run)
@@ -100,7 +109,7 @@ class RunSources:
 
     def runs(self, limit: int = 500, **filters) -> list[dict]:
         rows = []
-        for path, store in self.stores:
+        for path, store in self._visible():
             rows += [self._tag(path, r) for r in store.list_runs(limit=limit)]
         for key, value in filters.items():
             if value:
@@ -130,7 +139,7 @@ class RunSources:
 
     def decisions(self, limit: int = 200) -> list[dict]:
         rows = []
-        for path, store in self.stores:
+        for path, store in self._visible():
             rows += [{**d, "source": path} for d in store.list_decisions(limit=limit)]
         rows.sort(key=lambda d: d["at"], reverse=True)
         return rows[:limit]
@@ -468,6 +477,17 @@ def refusals_page(sources: RunSources, kind: str = "") -> str:
 
 KNOWN_RUNTIMES = ["managed-agents", "self-hosted"]
 
+SUITE_NOTES = {
+    "platform/guarantees": "What the registry promises around every agent: policy rejections, team budgets, the "
+                           "session cap, shared custom tools (sharing rules, round trip, dry run) and a complete "
+                           "run log. Scenarios tagged runtime depend on the runtime doing its part.",
+    "eng/code-review": "Agent suite: finds the planted bug, right verdict, no false alarms on clean diffs.",
+    "eng/ci-failure-triage": "Agent suite: right classification, and calls the shared ci_test_history and "
+                             "service_owner_lookup tools with the right input.",
+    "sre/log-triage": "Agent suite: right cause and owner, and pages through the shared page_oncall tool only "
+                      "when the incident is still ongoing (always a dry run).",
+}
+
 
 def _pct(p) -> str:
     return "–" if p is None else f"{p}%"
@@ -492,7 +512,8 @@ def evals_page(sources: RunSources) -> str:
         return page("Evals", "/ui/evals", body)
     parts = ["<h1>Evals</h1><p class=sub>Each suite runs one agent over fixed cases and grades every answer with "
              "code checks. Same cases, same graders, whatever the runtime, so scores line up side by side.</p>"]
-    for suite in sorted({ev["suite"] for ev in every}):
+    # The platform's own guarantees first, then one suite per agent.
+    for suite in sorted({ev["suite"] for ev in every}, key=lambda name: (not name.startswith("platform/"), name)):
         runs = [ev for ev in every if ev["suite"] == suite]
         latest: dict[str, dict] = {}
         for ev in runs:  # newest first, so the first per runtime is its latest
@@ -514,8 +535,9 @@ def evals_page(sources: RunSources) -> str:
         hint = "".join(
             f"<p class=note>{runtime_chip(rt)} not evaluated yet. On your machine: "
             f"<code>REGISTRY_BACKEND={e(rt)} python -m registry eval {e(suite)} --reps 2</code></p>" for rt in missing)
+        about = SUITE_NOTES.get(suite, "Agent suite: what the agent answers and which shared tools it calls.")
         parts.append(
-            f"<h2>{e(suite)}: latest score per runtime</h2><table><tr><th>Runtime</th><th>Pass rate</th>{head}"
+            f"<h2>{e(suite)}: latest score per runtime</h2><p class=sub>{e(about)}</p><table><tr><th>Runtime</th><th>Pass rate</th>{head}"
             "<th class=n>Cost</th><th class=n>Median time</th><th class=n>Tokens in / out</th><th>Run</th></tr>"
             + "".join(rows) + f"</table>{hint}")
 
@@ -569,7 +591,7 @@ def eval_run_page(sources: RunSources, eval_id: str) -> str | None:
                     f"<td><ul class=checks>{checks}</ul>{answer}</td><td>{run_link}</td>"
                     f"<td class=n>{usd(r['cost_cents'])}</td><td class=n>{secs(r['duration_ms'])}</td></tr>")
     body = (f"<p class=sub><a href='/ui/evals'>← Evals</a></p><h1>{e(ev['suite'])} on {runtime_chip(ev['runtime'])}</h1>"
-            f"<p class=sub><code>{e(ev['id'])}</code> · agent v{ev['agent_version'] or '?'} · {ev['reps']} rep(s) · "
+            f"<p class=sub><code>{e(ev['id'])}</code>{f' · agent v' + str(ev['agent_version']) if ev['agent_version'] else ''} · {ev['reps']} rep(s) · "
             f"{e(ev['started_at'])}{' · ' + e(ev['label']) if ev['label'] else ''}</p>"
             f"<div class=grid><div class='card kpi'><div class=l>Pass rate</div><div class=v>{_pct(c['pass_rate'])}</div>"
             f"<div class=l>{c['passed']} of {c['results']} answers</div></div>"

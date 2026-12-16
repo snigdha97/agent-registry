@@ -1,0 +1,24 @@
+id: 03-new-test-real-bug
+source: synthesized
+input: ci.log
+tags:
+- tools
+- real-bug
+expect:
+  must_find:
+  - what: classified as a real bug in the change
+    keywords:
+    - real bug
+    - bug in the change
+    - regression
+    - code bug
+  - what: points at the LIKE wildcard escaping
+    keywords:
+    - escape
+    - wildcard
+  tools:
+    must_call:
+    - tool: ci_test_history
+      input_contains: test_search_escapes_wildcards
+    no_tool_errors: true
+    every_call_answered: true

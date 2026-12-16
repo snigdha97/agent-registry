@@ -8,6 +8,7 @@
     python -m registry show <run_id>               # readable summary + timeline of one run
     python -m registry audit                       # policy, budget and tool refusals
     python -m registry eval eng/code-review --reps 2   # run an eval suite on the current backend
+    python -m registry eval platform/guarantees   # policy, budgets, shared tools, run log on this runtime
     python -m registry evals                       # past eval runs and their scores
     python -m registry budgets
     python -m registry serve
@@ -144,6 +145,8 @@ def cmd_eval(args) -> int:
     from . import evals
 
     platform = _platform()
+    if args.suite == "platform/guarantees":
+        return _eval_platform(platform, args)
     suite = evals.Suite.load(args.suite, args.evals_dir)
     case_ids = args.cases.split(",") if args.cases else None
     print(f"eval {suite.key} on {platform.backend.name}: "
@@ -161,6 +164,23 @@ def cmd_eval(args) -> int:
           f"cost {cents_to_usd(card['cost_cents'])}, median time {_secs(card['median_duration_ms'])}")
     for tag, pct in card["by_tag"].items():
         print(f"  {tag:<12} {pct}%")
+    return 0
+
+
+def _eval_platform(platform, args) -> int:
+    from . import evals, platform_evals
+
+    print(f"eval platform/guarantees on {platform.backend.name} (scratch database: "
+          f"{platform_evals.scratch_path(platform.store)})")
+
+    def progress(case_id, passed, checks):
+        failed = [f"{c['name']} ({c['detail']})" if c["detail"] else c["name"] for c in checks if not c["passed"]]
+        print(f"  {'PASS' if passed else 'FAIL'}  {case_id}" + (f"  failed: {'; '.join(failed)}" if failed else ""))
+
+    case_ids = args.cases.split(",") if args.cases else None
+    eval_id = platform_evals.run_platform_suite(platform, args.agents_dir, args.label, case_ids, progress)
+    card = evals.scorecard(platform.store.list_eval_results(eval_id))
+    print(f"\n{eval_id}: {card['passed']}/{card['results']} scenarios passed ({card['pass_rate']}%)")
     return 0
 
 
@@ -306,8 +326,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_audit)
 
-    p = sub.add_parser("eval", help="run an eval suite (evals/<team>/<agent>) on the current backend")
-    p.add_argument("suite", help="team/name, e.g. eng/code-review")
+    p = sub.add_parser("eval", help="run an eval suite on the current backend")
+    p.add_argument("suite", help="an agent suite under evals/ (e.g. eng/code-review), or platform/guarantees")
     p.add_argument("--reps", type=int, default=1, help="runs per case (more reps, less noise)")
     p.add_argument("--cases", help="comma-separated case ids to run (default: all)")
     p.add_argument("--label", help="a note shown with the results, e.g. 'shorter system prompt'")

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import yaml
 
+from . import runlog
 from .service import Platform
 from .spec import AgentSpec
 
@@ -75,8 +76,9 @@ def find_verdict(output: str) -> str | None:
     return None
 
 
-def grade(case: Case, run: dict) -> list[dict]:
-    """One entry per check: {name, passed, detail}."""
+def grade(case: Case, run: dict, events: list[dict] | None = None) -> list[dict]:
+    """One entry per check: {name, passed, detail}. `events` is the run's
+    event log, needed for the tool checks."""
     output = run.get("output") or ""
     low = output.lower()
     checks = [{"name": "completed", "passed": run.get("status") == "completed",
@@ -99,6 +101,42 @@ def grade(case: Case, run: dict) -> list[dict]:
     for text in case.expect.get("must_not_mention", []):
         checks.append({"name": f"does not mention '{text}'", "passed": text.lower() not in low,
                        "detail": ""})
+
+    checks += grade_tools(case.expect.get("tools") or {}, events or [])
+    return checks
+
+
+def grade_tools(expect: dict, events: list[dict]) -> list[dict]:
+    """Checks on the registry's shared custom tools, read from the run's events:
+    which tools the agent called, with what input, and what came back."""
+    if not expect:
+        return []
+    calls = runlog.tool_calls(events)
+    checks = []
+    for item in expect.get("must_call", []):
+        tool, needle = item["tool"], item.get("input_contains")
+        matching = [c for c in calls if c["name"] == tool and (not needle or needle.lower() in c["input"].lower())]
+        made = [c["input"] for c in calls if c["name"] == tool]
+        detail = (f"called with {matching[0]['input']}" if matching
+                  else (f"called, but no input contains '{needle}': {made[:2]}" if made else "not called"))
+        checks.append({"name": f"calls {tool}" + (f" with '{needle}'" if needle else ""),
+                       "passed": bool(matching), "detail": detail})
+        if matching and item.get("result_contains"):
+            want = item["result_contains"]
+            ok = any(want.lower() in (c["output_full"] or "").lower() for c in matching)
+            checks.append({"name": f"{tool} result contains '{want}'", "passed": ok,
+                           "detail": (matching[0]["output"] or "")[:120]})
+    for tool in expect.get("must_not_call", []):
+        n = sum(1 for c in calls if c["name"] == tool)
+        checks.append({"name": f"does not call {tool}", "passed": n == 0, "detail": f"called {n} time(s)" if n else ""})
+    if expect.get("no_tool_errors"):
+        errs = [c for c in calls if c["is_error"]]
+        checks.append({"name": "no tool errors", "passed": not errs,
+                       "detail": "; ".join(f"{c['name']}: {c['output']}" for c in errs)[:200]})
+    if expect.get("every_call_answered"):
+        open_calls = [c["name"] for c in calls if c["kind"] == "custom" and c["output"] is None]
+        checks.append({"name": "every custom tool call got a result", "passed": not open_calls,
+                       "detail": ", ".join(open_calls)})
     return checks
 
 
@@ -120,7 +158,8 @@ def run_suite(platform: Platform, suite: Suite, reps: int = 1, agents_dir: str |
                 run = platform.launch(team, name, case.input, purpose="eval")
             except Exception as exc:  # e.g. the eval budget pool is used up
                 run = {"id": None, "status": "failed", "output": "", "error": str(exc)}
-            checks = grade(case, run)
+            events = ([e["payload"] for e in platform.store.list_events(run["id"])] if run.get("id") else [])
+            checks = grade(case, run, events)
             passed = all(c["passed"] for c in checks)
             platform.store.add_eval_result(eval_id, case.id, rep, run["id"], passed, checks, case.tags)
             if progress:

@@ -64,6 +64,7 @@ def tool_calls(events: list[dict]) -> list[dict]:
             "denied": permission in ("deny", "ask"),
             "is_error": bool(result and result.get("is_error")),
             "output": _short(_text(result.get("content"))) if result else None,
+            "output_full": _text(result.get("content")) if result else None,
             "duration_ms": int((end - start).total_seconds() * 1000) if start and end else None,
         })
     return calls
