@@ -40,7 +40,9 @@ def test_payload_includes_shared_tool_definitions(catalog):
     payload = policy_rules.to_agent_payload(spec(custom_tools=["sre/service_owner_lookup"]), catalog)
     custom = [t for t in payload["tools"] if t["type"] == "custom"]
     assert custom == [catalog.get("sre/service_owner_lookup").to_payload()]
-    assert set(custom[0]) == {"type", "name", "description", "input_schema"}
+    assert set(custom[0]) == {"type", "name", "description", "input_schema", "permission_policy"}
+    # Managed Agents checks every call itself before it reaches our handler.
+    assert custom[0]["permission_policy"] == {"type": "auto"}
 
 
 def test_policy_enforces_sharing(platform):
@@ -161,9 +163,9 @@ class CustomToolServer(FakeManagedAgentsServer):
             return self.sse([
                 {"id": "sevt_1", "type": "session.status_running"},
                 {"id": "sevt_2", "type": "agent.custom_tool_use", "name": "service_owner_lookup",
-                 "input": {"service": "checkout"}},
+                 "input": {"service": "checkout"}, "evaluated_permission": "allow"},
                 {"id": "sevt_3", "type": "agent.custom_tool_use", "name": "page_oncall",
-                 "input": {"service": "checkout"}},
+                 "input": {"service": "checkout"}, "evaluated_permission": "allow"},
                 {"id": "sevt_4", "type": "session.status_idle",
                  "stop_reason": {"type": "requires_action", "event_ids": ["sevt_2", "sevt_3"]}},
                 {"id": "sevt_5", "type": "agent.message", "content": [{"type": "text", "text": "Owner: checkout"}]},
@@ -188,6 +190,53 @@ def test_managed_agents_backend_answers_custom_tool_calls(policy, tmp_path, cata
     assert [r["custom_tool_use_id"] for r in results] == ["sevt_2", "sevt_3"]
     assert results[0]["is_error"] is False and '"team": "checkout"' in results[0]["content"][0]["text"]
     assert results[1]["is_error"] is True and "input.severity is required" in results[1]["content"][0]["text"]
+    assert run["status"] == "completed"
+
+
+class PermissionServer(FakeManagedAgentsServer):
+    """Managed Agents' auto check: one call allowed, one denied, one held for a person."""
+
+    def __call__(self, request):
+        if request.url.path == "/v1/sessions/sesn_1/events/stream":
+            self.requests.append((request.method, request.url.path, None))
+            return self.sse([
+                {"id": "sevt_1", "type": "session.status_running"},
+                {"id": "sevt_2", "type": "agent.custom_tool_use", "name": "service_owner_lookup",
+                 "input": {"service": "checkout"}, "evaluated_permission": "allow",
+                 "evaluation": {"type": "auto", "evaluated_permission": {"type": "allow"}}},
+                {"id": "sevt_3", "type": "agent.custom_tool_use", "name": "page_oncall",
+                 "input": {"service": "checkout", "severity": "high", "summary": "x"},
+                 "evaluated_permission": "deny",
+                 "evaluation": {"type": "auto", "evaluated_permission": {"type": "deny", "reason_code": "high_risk"}}},
+                {"id": "sevt_4", "type": "agent.custom_tool_use", "name": "page_oncall",
+                 "input": {"service": "checkout", "severity": "low", "summary": "y"},
+                 "evaluated_permission": "ask",
+                 "evaluation": {"type": "auto", "evaluated_permission": {"type": "ask", "reason_code": "indeterminate"}}},
+                {"id": "sevt_5", "type": "session.status_idle",
+                 "stop_reason": {"type": "requires_action", "event_ids": ["sevt_2", "sevt_4"]}},
+                {"id": "sevt_6", "type": "agent.message", "content": [{"type": "text", "text": "Owner: checkout"}]},
+                {"id": "sevt_7", "type": "session.status_idle", "stop_reason": {"type": "end_turn"}},
+            ])
+        return super().__call__(request)
+
+
+def test_managed_agents_permission_check_decides_which_calls_run(policy, tmp_path, catalog):
+    server = PermissionServer()
+    client = anthropic.Anthropic(api_key="test", base_url="http://managed-agents.test", max_retries=0,
+                                 http_client=httpx2.Client(transport=httpx2.MockTransport(server)))
+    platform = Platform(policy, Store(str(tmp_path / "t.db")), ManagedAgentsBackend(client), catalog)
+    platform.register(AgentSpec.from_file(ROOT / "agents/sre/log-triage.yaml"))
+    run = platform.launch("sre", "log-triage", "ERROR boom")
+
+    sent = [b["events"][0] for m, p, b in server.requests if p == "/v1/sessions/sesn_1/events" and m == "POST"]
+    # Allowed: our handler runs and answers. Denied: never run, nothing sent.
+    assert [e["custom_tool_use_id"] for e in sent if e["type"] == "user.custom_tool_result"] == ["sevt_2"]
+    # Held for a person: denied, because runs are unattended.
+    confirmations = [e for e in sent if e["type"] == "user.tool_confirmation"]
+    assert [(c["tool_use_id"], c["result"]) for c in confirmations] == [("sevt_4", "deny")]
+    # Both refusals show up in the audit log.
+    denied = platform.store.list_decisions(kind="tool_denied")
+    assert sorted(d["detail"]["permission"] for d in denied) == ["ask", "deny"]
     assert run["status"] == "completed"
 
 

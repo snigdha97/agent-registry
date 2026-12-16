@@ -250,7 +250,8 @@ class Platform:
                 first_action.append(int((time.monotonic() - started) * 1000))
             if etype == "agent.message":
                 texts.extend(b.get("text", "") for b in event.get("content", []) if b.get("type") == "text")
-            if etype in ("agent.tool_use", "agent.mcp_tool_use") and event.get("evaluated_permission") in ("deny", "ask"):
+            if (etype in ("agent.tool_use", "agent.mcp_tool_use", "agent.custom_tool_use")
+                    and event.get("evaluated_permission") in ("deny", "ask")):
                 self.store.log_decision(
                     "tool_denied", run["team"], run["agent"], run_id, tool=event.get("name"),
                     permission=event.get("evaluated_permission"), runtime=self.backend.name,

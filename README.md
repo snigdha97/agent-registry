@@ -13,6 +13,8 @@ It shows three things a platform team usually has to answer for, and then compar
 
 ## Architecture
 
+New to Managed Agents or this repo? Start with the learning guide: [docs/guide/index.html](docs/guide/index.html) (open it in a browser). It explains each feature with diagrams and links to the code.
+
 ```mermaid
 flowchart LR
     subgraph Teams
