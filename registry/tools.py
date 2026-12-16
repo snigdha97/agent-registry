@@ -24,7 +24,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,6 +53,12 @@ class ToolSpec(BaseModel):
     side_effects: bool = False
     # Used by the offline fake backend when it has nothing better to send.
     example_input: dict = Field(default_factory=dict)
+    # Managed Agents' own check on every call, before it reaches our handler.
+    # "auto": the server reads the call and the session so far, then allows it,
+    # denies it as high-risk, or holds it for a person (the launcher denies held
+    # calls, since runs are unattended). It is not a human checkpoint: side
+    # effects still stay dry runs unless REGISTRY_TOOLS_LIVE=1.
+    permission: Literal["auto", "always_allow", "always_ask"] = "auto"
 
     @property
     def ref(self) -> str:
@@ -64,7 +70,7 @@ class ToolSpec(BaseModel):
     def to_payload(self) -> dict:
         """The `custom` tool entry for client.beta.agents.create / update."""
         return {"type": "custom", "name": self.name, "description": self.description.strip(),
-                "input_schema": self.input_schema}
+                "input_schema": self.input_schema, "permission_policy": {"type": self.permission}}
 
 
 @dataclass

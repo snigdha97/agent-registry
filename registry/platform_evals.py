@@ -156,7 +156,8 @@ class Scenarios:
         return [
             _check("run completes", run["status"] == "completed", f"{run['status']}, run {run['id']}"),
             _check("agent calls shared custom tools", bool(calls), ", ".join(names) or "none"),
-            _check("every call gets a result back", calls and all(c["output"] is not None for c in calls)),
+            _check("every allowed call gets a result back",
+                   calls and all(c["output"] is not None for c in calls if not c["denied"])),
             _check("no tool errors", not any(c["is_error"] for c in calls),
                    "; ".join(f"{c['name']}: {c['output']}" for c in calls if c["is_error"])[:200]),
             _check("uses a tool owned by another team (sre/service_owner_lookup)", "service_owner_lookup" in names),
