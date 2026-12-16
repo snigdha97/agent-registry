@@ -54,6 +54,46 @@ flowchart LR
 4. Stream events into the run log. Tool calls the server flags as needing approval are denied, because runs are unattended. After the stream ends, events are backfilled from the list endpoint (de-duplicated by id) in case the stream dropped.
 5. Record the session's reported `usage.list_cost` as the run's cost.
 
+## Logs, evals and the dashboard
+
+`python -m registry serve` opens a dashboard at http://127.0.0.1:8000. Every page works the same for any runtime, so Managed Agents, the self-hosted loop (and any backend added later) can be compared on the same agents and cases.
+
+| Page | What it shows |
+|---|---|
+| **Overview** | Runtimes side by side (runs, completion, median time, time to first action, tokens, cost), what each runtime provides itself, recent runs, budgets |
+| **Runs** | Every run, filterable by runtime, team, agent and purpose; each run opens a summary, its tool calls and a readable timeline, plus a Console link for Managed Agents runs |
+| **Evals** | Latest eval score per runtime, pass rate per tag, which cases each runtime gets right, history |
+| **Refusals** | Specs rejected by policy, runs refused for budget, tool calls denied or blocked |
+
+Time, tokens and tool calls are measured by the registry from each run's events, the same way for every runtime. Cost is not: Managed Agents reports its own session cost, the self-hosted loop computes it from tokens, and the dashboard labels which is which.
+
+Each backend keeps its own database (`registry-<backend>.db`). The dashboard reads all of them (`REGISTRY_DASHBOARD_DBS`, default `registry-*.db,.compare/*.db`), so runs and evals from every runtime appear together.
+
+```bash
+python -m registry show <run_id>                   # one run: summary + timeline
+python -m registry audit                           # what the platform refused
+python -m registry eval eng/code-review --reps 2   # eval suite on the current backend
+python -m registry evals                           # past eval runs
+```
+
+Four eval suites, all runnable on any runtime:
+
+| Suite | What it checks |
+|---|---|
+| `platform/guarantees` | The registry itself: policy rejects bad specs and private tools, team budgets refuse runs, the runtime stops a session at its cap, shared custom tools make the round trip, sharing rules hold at call time, side-effect tools stay dry runs, the run log is complete. Runs in a scratch database so it never touches real budgets. |
+| `eng/code-review` | Finds planted bugs, right verdict, no false alarms (12 cases) |
+| `eng/ci-failure-triage` | Right classification, and calls the shared `ci_test_history` and `service_owner_lookup` tools with the right input (3 cases) |
+| `sre/log-triage` | Right cause and owner, and calls `page_oncall` only while the incident is ongoing, as a dry run (2 cases) |
+
+```bash
+python -m registry eval platform/guarantees
+python -m registry eval eng/ci-failure-triage
+```
+
+Agent suites live in `evals/<team>/<agent>/` (see [evals/eng/code-review/README.md](evals/eng/code-review/README.md)). Eval runs draw on `eval_monthly_budget_usd` in `config/policy.yaml`, not on the team's budget.
+
+![Evals page, offline fake backend](docs/screenshots/evals.png)
+
 ## Layout
 
 ```
@@ -65,6 +105,7 @@ tools/<team>/                      shared custom tools: definition (.yaml) + han
 examples/                          sample inputs, specs that fail policy, custom_tools_quickstart.py
 docs/managed-vs-self-hosted.md     comparison of the two runtimes
 docs/custom-tools.md               how custom tools work and how teams share them
+evals/<team>/<agent>/              eval suites: README + cases (input + expected result)
 registry/
   spec.py                   AgentSpec and Policy models
   policy.py                 validation + Managed Agents payload translation
@@ -73,6 +114,9 @@ registry/
   selfhosted.py             SelfHostedBackend: own agent loop + local sandbox
   tools.py                  shared custom tool catalog, sharing rules, ToolExecutor
   compare.py                run the same agents on several backends
+  runlog.py                 run summaries and timelines from the event log
+  evals.py                  eval suites, graders, runner
+  dashboard.py              HTML dashboard pages
   store.py                  SQLite store
   api.py                    FastAPI app + HTML dashboard
   cli.py                    `python -m registry ...`

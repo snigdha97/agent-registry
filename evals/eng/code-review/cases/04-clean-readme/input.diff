@@ -1,0 +1,18 @@
+diff --git a/README.md b/README.md
+index 3c4d5e6..7f8a9b0 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,13 @@ pip install -e ".[dev]"
+ pytest
+ ```
+ 
++## Running locally
++
++```bash
++export DATABASE_URL=sqlite:///dev.db
++flask --app app run --debug
++```
++
+ ## Deploying
+ 
+ Merges to `main` deploy to staging automatically.

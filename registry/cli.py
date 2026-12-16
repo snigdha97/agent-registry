@@ -5,6 +5,11 @@
     python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
     python -m registry runs
     python -m registry events <run_id>
+    python -m registry show <run_id>               # readable summary + timeline of one run
+    python -m registry audit                       # policy, budget and tool refusals
+    python -m registry eval eng/code-review --reps 2   # run an eval suite on the current backend
+    python -m registry eval platform/guarantees   # policy, budgets, shared tools, run log on this runtime
+    python -m registry evals                       # past eval runs and their scores
     python -m registry budgets
     python -m registry serve
     python -m registry compare --all
@@ -19,6 +24,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import runlog
 from .service import BudgetExceeded, NotFound, Platform, PolicyViolation
 from .spec import AgentSpec, cents_to_usd
 
@@ -80,10 +86,49 @@ def cmd_run(args) -> int:
     return 0 if run["status"] == "completed" else 1
 
 
+def _secs(ms) -> str:
+    return f"{ms / 1000:.1f}s" if ms is not None else "-"
+
+
 def cmd_runs(args) -> int:
     for r in _platform().store.list_runs(args.team, args.limit):
-        print(f"{r['id']}  {r['team']}/{r['agent']:<16} {r['status']:<15} "
-              f"{cents_to_usd(r['cost_cents'] or 0):>7} / {cents_to_usd(r['budget_cents']):<7} {r['created_at']}")
+        tokens = f"{r['input_tokens'] or 0:,}/{r['output_tokens'] or 0:,}" if r["input_tokens"] is not None else "-"
+        print(f"{r['id']}  {r['team']}/{r['agent']:<28} {r['runtime'] or '?':<14} {r['status']:<15} "
+              f"{cents_to_usd(r['cost_cents'] or 0):>7} / {cents_to_usd(r['budget_cents']):<7} "
+              f"{_secs(r['duration_ms']):>7} {tokens:>15}  {r['created_at']}")
+    return 0
+
+
+def cmd_show(args) -> int:
+    platform = _platform()
+    run = platform.store.get_run(args.run_id)
+    if run is None:
+        print(f"no run {args.run_id}", file=sys.stderr)
+        return 1
+    events = [e["payload"] for e in platform.store.list_events(args.run_id)]
+    s = runlog.summarize(events)
+    print(f"{run['id']}  {run['team']}/{run['agent']} v{run['agent_version']}  on {run['runtime'] or '?'}"
+          f"  ({run['purpose'] or 'run'})")
+    print(f"status {run['status']} ({run['stop_reason'] or '-'}), cost {cents_to_usd(run['cost_cents'] or 0)}"
+          f" of {cents_to_usd(run['budget_cents'])} cap [{run['cost_source'] or 'reported by backend'}]")
+    print(f"time {_secs(run['duration_ms'])}, first action {_secs(run['first_action_ms'])}, "
+          f"{s['model_requests']} model requests, {s['input_tokens']:,} tokens in / {s['output_tokens']:,} out, "
+          f"{s['tool_calls']} tool calls ({s['tool_errors']} errors, {s['tools_denied']} denied)")
+    if url := runlog.console_url(run):
+        print(f"Console: {url}")
+    print()
+    for row in runlog.timeline(events):
+        offset = f"+{row['offset_s']:>5.1f}s" if row["offset_s"] is not None else "       "
+        detail = row["detail"] if row["kind"] == "message" else row["detail"][:110]
+        print(f"{offset}  {row['label']:<34} {detail}")
+    return 0
+
+
+def cmd_audit(args) -> int:
+    for d in _platform().store.list_decisions(args.team, args.kind, args.limit):
+        who = f"{d['team'] or '?'}/{d['agent'] or '?'}"
+        detail = json.dumps(d["detail"], sort_keys=True)
+        print(f"{d['at']}  {d['kind']:<16} {who:<32} {d['run_id'] or '':<17} {detail[:120]}")
     return 0
 
 
@@ -93,6 +138,61 @@ def cmd_events(args) -> int:
             print(json.dumps(e["payload"]))
         else:
             print(f"{e['seq']:>4}  {e['type']}")
+    return 0
+
+
+def cmd_eval(args) -> int:
+    from . import evals
+
+    platform = _platform()
+    if args.suite == "platform/guarantees":
+        return _eval_platform(platform, args)
+    suite = evals.Suite.load(args.suite, args.evals_dir)
+    case_ids = args.cases.split(",") if args.cases else None
+    print(f"eval {suite.key} on {platform.backend.name}: "
+          f"{len([c for c in suite.cases if not case_ids or c.id in case_ids])} cases x {args.reps} reps")
+
+    def progress(case, rep, passed, checks, run):
+        failed = [c["name"] for c in checks if not c["passed"]]
+        print(f"  {'PASS' if passed else 'FAIL'}  {case.id} #{rep}  {run.get('id') or ''}"
+              + (f"  failed: {', '.join(failed)}" if failed else ""))
+
+    eval_id = evals.run_suite(platform, suite, reps=args.reps, agents_dir=args.agents_dir, label=args.label,
+                              case_ids=case_ids, progress=progress)
+    card = evals.scorecard(platform.store.list_eval_results(eval_id))
+    print(f"\n{eval_id}: {card['passed']}/{card['results']} passed ({card['pass_rate']}%), "
+          f"cost {cents_to_usd(card['cost_cents'])}, median time {_secs(card['median_duration_ms'])}")
+    for tag, pct in card["by_tag"].items():
+        print(f"  {tag:<12} {pct}%")
+    return 0
+
+
+def _eval_platform(platform, args) -> int:
+    from . import evals, platform_evals
+
+    print(f"eval platform/guarantees on {platform.backend.name} (scratch database: "
+          f"{platform_evals.scratch_path(platform.store)})")
+
+    def progress(case_id, passed, checks):
+        failed = [f"{c['name']} ({c['detail']})" if c["detail"] else c["name"] for c in checks if not c["passed"]]
+        print(f"  {'PASS' if passed else 'FAIL'}  {case_id}" + (f"  failed: {'; '.join(failed)}" if failed else ""))
+
+    case_ids = args.cases.split(",") if args.cases else None
+    eval_id = platform_evals.run_platform_suite(platform, args.agents_dir, args.label, case_ids, progress)
+    card = evals.scorecard(platform.store.list_eval_results(eval_id))
+    print(f"\n{eval_id}: {card['passed']}/{card['results']} scenarios passed ({card['pass_rate']}%)")
+    return 0
+
+
+def cmd_evals(args) -> int:
+    from . import evals
+
+    store = _platform().store
+    for ev in store.list_eval_runs(args.suite):
+        card = evals.scorecard(store.list_eval_results(ev["id"]))
+        print(f"{ev['id']}  {ev['suite']:<20} {ev['runtime']:<14} v{ev['agent_version'] or '?'}  "
+              f"{card['passed']:>3}/{card['results']:<3} {str(card['pass_rate']) + '%':>5}  "
+              f"{cents_to_usd(card['cost_cents']):>7}  {ev['started_at']}  {ev['label'] or ''}")
     return 0
 
 
@@ -215,6 +315,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run_id")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_events)
+
+    p = sub.add_parser("show", help="readable summary and timeline of one run")
+    p.add_argument("run_id")
+    p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser("audit", help="list what the platform refused: policy, budget, tool calls")
+    p.add_argument("--team")
+    p.add_argument("--kind", choices=["policy_rejected", "budget_refused", "tool_denied", "tool_blocked"])
+    p.add_argument("--limit", type=int, default=50)
+    p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("eval", help="run an eval suite on the current backend")
+    p.add_argument("suite", help="an agent suite under evals/ (e.g. eng/code-review), or platform/guarantees")
+    p.add_argument("--reps", type=int, default=1, help="runs per case (more reps, less noise)")
+    p.add_argument("--cases", help="comma-separated case ids to run (default: all)")
+    p.add_argument("--label", help="a note shown with the results, e.g. 'shorter system prompt'")
+    p.add_argument("--evals-dir", default="evals")
+    p.add_argument("--agents-dir", default="agents")
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("evals", help="list past eval runs and their scores")
+    p.add_argument("--suite")
+    p.set_defaults(func=cmd_evals)
 
     p = sub.add_parser("budgets", help="show each team's spend this month")
     p.set_defaults(func=cmd_budgets)

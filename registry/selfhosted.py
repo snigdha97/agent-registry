@@ -172,6 +172,7 @@ class Sandbox:
 
 class SelfHostedBackend:
     name = "self-hosted"
+    cost_source = "computed from tokens x list price"
 
     def __init__(self, client=None, root: str | Path | None = None, sandbox_mode: str | None = None):
         if client is None:

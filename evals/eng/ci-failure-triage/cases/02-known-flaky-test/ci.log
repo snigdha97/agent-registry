@@ -1,0 +1,25 @@
+2026-12-03T09:12:01Z ##[group]Run actions/checkout@v4
+2026-12-03T09:12:03Z ##[endgroup]
+2026-12-03T09:12:03Z ##[group]Run pip install -e ".[dev]"
+2026-12-03T09:12:41Z Successfully installed app-0.9.3
+2026-12-03T09:12:41Z ##[endgroup]
+2026-12-03T09:12:42Z ##[group]Run pytest -q
+2026-12-03T09:13:20Z ........................................................................ [ 61%]
+2026-12-03T09:13:31Z ..........................................F............................. [ 98%]
+2026-12-03T09:13:32Z ..                                                                       [100%]
+2026-12-03T09:13:32Z =================================== FAILURES ===================================
+2026-12-03T09:13:32Z ____________________________ test_retry_backoff ____________________________
+2026-12-03T09:13:32Z     def test_retry_backoff(fake_clock, webhook_server):
+2026-12-03T09:13:32Z         webhook_server.fail_next(2)
+2026-12-03T09:13:32Z         deliver(event, clock=fake_clock)
+2026-12-03T09:13:32Z >       assert webhook_server.calls == 3
+2026-12-03T09:13:32Z E       assert 2 == 3
+2026-12-03T09:13:32Z E        +  where 2 = <WebhookServer port=50117>.calls
+2026-12-03T09:13:32Z tests/test_webhooks.py:88: AssertionError
+2026-12-03T09:13:32Z ----------------------------- Captured log call ------------------------------
+2026-12-03T09:13:32Z WARNING  app.webhooks:webhooks.py:51 delivery attempt 2 timed out after 2.0s (port 50117)
+2026-12-03T09:13:32Z =========================== short test summary info ============================
+2026-12-03T09:13:32Z FAILED tests/test_webhooks.py::test_retry_backoff - assert 2 == 3
+2026-12-03T09:13:32Z 1 failed, 146 passed in 50.11s
+2026-12-03T09:13:33Z ##[error]Process completed with exit code 1.
+2026-12-03T09:13:33Z Note: this push changes only docs/changelog.md

@@ -1,0 +1,9 @@
+id: 04-clean-readme
+source: synthesized
+input: input.diff
+tags:
+- clean
+expect:
+  verdict:
+  - Approve
+  - Approve with changes

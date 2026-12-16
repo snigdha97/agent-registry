@@ -15,12 +15,14 @@ import hashlib
 import json
 import os
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import policy as policy_rules
+from . import runlog
 from .backends import Backend, FakeBackend, ManagedAgentsBackend
 from .spec import AgentSpec, Policy, usd_to_cents
 from .store import Store, now_iso
@@ -126,6 +128,7 @@ class Platform:
     def register(self, spec: AgentSpec) -> RegisterResult:
         errors = self.validate(spec)
         if errors:
+            self.store.log_decision("policy_rejected", spec.team, spec.name, errors=errors)
             raise PolicyViolation(errors)
 
         payload = policy_rules.to_agent_payload(spec, self.catalog)
@@ -175,26 +178,44 @@ class Platform:
             "remaining_cents": max(monthly - spent - reserved, 0),
         }
 
+    def eval_budget(self) -> dict:
+        """The shared monthly pool eval runs draw from, instead of team budgets."""
+        monthly = usd_to_cents(self.policy.eval_monthly_budget_usd)
+        spent, reserved = self.store.team_spend(None, month_start(), purpose="eval")
+        return {
+            "team": "evals",
+            "monthly_cents": monthly,
+            "spent_cents": spent,
+            "reserved_cents": reserved,
+            "remaining_cents": max(monthly - spent - reserved, 0),
+        }
+
     # -- runs ----------------------------------------------------------------
-    def create_run(self, team: str, name: str, prompt: str) -> dict:
+    def create_run(self, team: str, name: str, prompt: str, purpose: str = "run") -> dict:
         """Admit a run: check budget, reserve its cap, open the session.
-        Fast; the agent itself runs in execute_run()."""
+        Fast; the agent itself runs in execute_run(). `purpose` is "eval" for
+        runs started by the eval harness, so dashboards can tell them apart."""
         agent = self.store.get_agent(team, name)
         if agent is None:
             raise NotFound(f"agent '{team}/{name}' is not registered")
         spec = AgentSpec.model_validate_json(agent["spec_json"])
 
         with self._launch_lock:  # check-and-reserve must be atomic
-            budget = self.team_budget(team)
+            budget = self.eval_budget() if purpose == "eval" else self.team_budget(team)
             cap = min(policy_rules.run_budget_cents(spec, self.policy), budget["remaining_cents"])
             if cap <= 0:
+                self.store.log_decision(
+                    "budget_refused", team, name, pool=budget["team"], spent_cents=budget["spent_cents"],
+                    reserved_cents=budget["reserved_cents"], monthly_cents=budget["monthly_cents"],
+                )
                 raise BudgetExceeded(
-                    f"team '{team}' has no budget left this month "
+                    f"{'the eval pool' if purpose == 'eval' else 'team ' + repr(team)} has no budget left this month "
                     f"(spent {budget['spent_cents']}c + reserved {budget['reserved_cents']}c "
                     f"of {budget['monthly_cents']}c)"
                 )
             run_id = f"run_{uuid.uuid4().hex[:12]}"
-            self.store.create_run(run_id, team, name, agent["version"], prompt, cap)
+            self.store.create_run(run_id, team, name, agent["version"], prompt, cap,
+                                  runtime=self.backend.name, purpose=purpose)
 
         try:
             session_id = self.backend.start_session(
@@ -219,11 +240,21 @@ class Platform:
         self.store.update_run(run_id, status="running")
         tools = self.tool_executor(run)
         texts: list[str] = []
+        started = time.monotonic()
+        first_action: list[int] = []
 
         def on_event(event: dict) -> None:
             self.store.append_event(run_id, event)
-            if event.get("type") == "agent.message":
+            etype = event.get("type", "")
+            if not first_action and etype.startswith("agent."):
+                first_action.append(int((time.monotonic() - started) * 1000))
+            if etype == "agent.message":
                 texts.extend(b.get("text", "") for b in event.get("content", []) if b.get("type") == "text")
+            if etype in ("agent.tool_use", "agent.mcp_tool_use") and event.get("evaluated_permission") in ("deny", "ask"):
+                self.store.log_decision(
+                    "tool_denied", run["team"], run["agent"], run_id, tool=event.get("name"),
+                    permission=event.get("evaluated_permission"), runtime=self.backend.name,
+                )
 
         try:
             stop_reason = self.backend.run(
@@ -240,6 +271,7 @@ class Platform:
             self.store.update_run(
                 run_id, status=status, stop_reason=stop_reason, cost_cents=cost,
                 output="\n".join(texts).strip() or None, finished_at=now_iso(),
+                **self._run_metrics(run_id, started, first_action),
             )
         except Exception as exc:
             # Charge whatever the session actually used, if we can find out.
@@ -247,8 +279,32 @@ class Platform:
                 cost, _ = self.backend.session_cost(session_id)
             except Exception:
                 cost = run["budget_cents"]  # unknown: assume the worst
-            self.store.update_run(run_id, status="failed", error=str(exc), cost_cents=cost, finished_at=now_iso())
+            self.store.update_run(run_id, status="failed", error=str(exc), cost_cents=cost, finished_at=now_iso(),
+                                  **self._run_metrics(run_id, started, first_action))
+        self._log_blocked_tools(run, tools)
         return self.store.get_run(run_id)
+
+    def _run_metrics(self, run_id: str, started: float, first_action: list[int]) -> dict:
+        """Tokens, tool calls and timing, read from the run's own events, so
+        every runtime is measured the same way."""
+        summary = runlog.summarize([e["payload"] for e in self.store.list_events(run_id)])
+        return {
+            "input_tokens": summary["input_tokens"],
+            "output_tokens": summary["output_tokens"],
+            "model_requests": summary["model_requests"],
+            "tool_calls": summary["tool_calls"],
+            "tool_errors": summary["tool_errors"],
+            "duration_ms": int((time.monotonic() - started) * 1000),
+            "first_action_ms": first_action[0] if first_action else None,
+            "cost_source": getattr(self.backend, "cost_source", "reported by backend"),
+        }
+
+    def _log_blocked_tools(self, run: dict, tools: ToolExecutor | None) -> None:
+        """Shared tool calls the sharing rules refused at call time."""
+        for call in getattr(tools, "calls", []) or []:
+            if call.is_error and " may not use " in call.output:
+                self.store.log_decision("tool_blocked", run["team"], run["agent"], run["id"],
+                                        tool=call.name, reason=call.output)
 
     def tool_executor(self, run: dict) -> ToolExecutor | None:
         """The custom tools this run's agent may call, bound to its team and run."""
@@ -264,7 +320,7 @@ class Platform:
         start of the month. Read from the run log, so nothing extra is stored."""
         return self.store.custom_tool_usage(since_iso or month_start())
 
-    def launch(self, team: str, name: str, prompt: str) -> dict:
+    def launch(self, team: str, name: str, prompt: str, purpose: str = "run") -> dict:
         """create_run + execute_run, synchronously (used by the CLI)."""
-        run = self.create_run(team, name, prompt)
+        run = self.create_run(team, name, prompt, purpose=purpose)
         return self.execute_run(run["id"])

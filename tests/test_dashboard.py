@@ -1,0 +1,62 @@
+from fastapi.testclient import TestClient
+
+from registry.api import create_app
+from registry.backends import FakeBackend
+from registry.service import Platform
+from registry.spec import AgentSpec
+from registry.store import Store
+
+from .conftest import ROOT
+
+
+def _seed(platform):
+    for key, prompt in [("eng/code-review", "examples/code-review.diff"),
+                        ("eng/ci-failure-triage", "examples/ci-failure.log")]:
+        team, _, name = key.partition("/")
+        platform.register(AgentSpec.from_file(ROOT / f"agents/{team}/{name}.yaml"))
+        platform.launch(team, name, (ROOT / prompt).read_text())
+
+
+def test_pages_render(platform):
+    _seed(platform)
+    c = TestClient(create_app(platform))
+    home = c.get("/").text
+    assert "Runtimes side by side" in home and "eng/code-review" in home
+    assert "fixed fake cost per run" in home  # what this runtime provides itself
+
+    runs = c.get("/ui/runs").text
+    assert runs.count("/ui/runs/run_") == 2
+    assert c.get("/ui/runs?agent=code-review").text.count("/ui/runs/run_") == 1
+
+    run_id = platform.store.list_runs()[0]["id"]
+    detail = c.get(f"/ui/runs/{run_id}").text
+    assert "Timeline" in detail and "ci_test_history" in detail
+    assert "Open in Console" not in detail  # fake runs have no Console session
+    assert c.get("/ui/runs/run_nope").status_code == 404
+
+    summary = c.get(f"/runs/{run_id}/summary").json()
+    assert summary["summary"]["tool_calls"] == 3
+
+
+def test_refusals_page_and_audit_api(platform):
+    c = TestClient(create_app(platform))
+    bad = (ROOT / "examples/rejected-agent.yaml").read_text()
+    c.post("/agents", content=bad, headers={"X-Team": "marketing"})
+    assert "Spec rejected by policy" in c.get("/ui/refusals").text
+    assert c.get("/audit").json()[0]["kind"] == "policy_rejected"
+
+
+def test_dashboard_reads_runs_from_other_runtime_databases(platform, policy, tmp_path):
+    _seed(platform)
+    # A second database, as another backend would write it. Old rows have no
+    # runtime column value, so it is taken from the file name.
+    other = Platform(policy, Store(str(tmp_path / "registry-self-hosted.db")), FakeBackend())
+    _seed(other)
+    other.store._conn.execute("UPDATE runs SET runtime = NULL")
+    other.store._conn.commit()
+
+    c = TestClient(create_app(platform, extra_dbs=[str(tmp_path / "registry-self-hosted.db")]))
+    home = c.get("/").text
+    assert "rt-self-hosted" in home and "rt-fake" in home
+    other_run = other.store.list_runs()[0]["id"]
+    assert "Self-hosted loop" in c.get(f"/ui/runs/{other_run}").text

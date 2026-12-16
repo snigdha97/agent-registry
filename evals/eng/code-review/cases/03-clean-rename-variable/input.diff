@@ -1,0 +1,15 @@
+diff --git a/app/orders.py b/app/orders.py
+index 7a8b9c0..1d2e3f4 100644
+--- a/app/orders.py
++++ b/app/orders.py
+@@ -10,8 +10,8 @@ from decimal import Decimal
+ 
+ 
+ def order_total(lines: list[dict]) -> Decimal:
+-    t = Decimal("0")
++    total = Decimal("0")
+     for line in lines:
+-        t += Decimal(line["unit_price"]) * line["quantity"]
+-    return t
++        total += Decimal(line["unit_price"]) * line["quantity"]
++    return total

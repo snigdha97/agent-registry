@@ -1,0 +1,40 @@
+diff --git a/app/text.py b/app/text.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/app/text.py
++++ b/app/text.py
+@@ -1,3 +1,12 @@
+ import re
+ 
++_NON_WORD = re.compile(r"[^a-z0-9]+")
++
++
++def slugify(title: str) -> str:
++    """Lowercase, ASCII-only slug: 'Hello, World!' -> 'hello-world'."""
++    return _NON_WORD.sub("-", title.lower()).strip("-")
++
++
+ def word_count(text: str) -> int:
+     return len(text.split())
+diff --git a/tests/test_text.py b/tests/test_text.py
+index 2b3c4d5..6e7f8a9 100644
+--- a/tests/test_text.py
++++ b/tests/test_text.py
+@@ -1,6 +1,15 @@
+-from app.text import word_count
++import pytest
++
++from app.text import slugify, word_count
+ 
+ 
+ def test_word_count():
+     assert word_count("a b  c") == 3
++
++
++@pytest.mark.parametrize("title,slug", [
++    ("Hello, World!", "hello-world"),
++    ("  spaces  ", "spaces"),
++    ("already-a-slug", "already-a-slug"),
++    ("", ""),
++])
++def test_slugify(title, slug):
++    assert slugify(title) == slug
