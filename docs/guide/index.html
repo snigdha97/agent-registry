@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Managed Agents learning guide</title>
+<meta name="claude:search" content="A step-by-step learning guide to Claude Managed Agents and the agent registry sample built on it. It explains agents, sessions, sandboxes and events, then the registry's policy and budgets, shared custom tools, logs and the dashboard, and evals as task, run and grader, each with a diagram, code links and a command to try. Ends with what this shows about Managed Agents as a platform, a glossary and likely team questions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3ece8);--mute:light-dark(#555,#b8aea8);--line:light-dark(#e3e3e3,#3a2e29);--soft:light-dark(#f5f4f2,#1d1613);--acc:#ff4a1c;--acc-ink:light-dark(#c42e08,#ff7a55)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(38px,6vw,64px)}
+h2{font-size:clamp(32px,4.4vw,48px)}
+h3{font-size:24px;font-weight:700;margin-top:1.2em}
+p{margin:0 0 1em;max-width:70ch}
+a{color:var(--acc-ink)}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;background:var(--soft);padding:1px 5px;border-radius:4px}
+pre{overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;padding:0}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:24px}
+.lede{font-size:clamp(18px,2vw,21px);max-width:62ch}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:center}
+.hero svg{width:100%;height:auto;display:block}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:nowrap;overflow-x:auto;border-block:1px solid var(--line);padding:12px max(5vw,16px);font-weight:600;font-size:15px;white-space:nowrap}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;padding:6px 0}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--acc-ink)}
+section.ch{border-top:1px solid var(--line)}
+.num{font:600 15px "Instrument Sans",sans-serif;color:var(--acc-ink);margin-bottom:6px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 40px;margin:18px 0 8px}
+@media(max-width:760px){.pair{grid-template-columns:minmax(0,1fr)}}
+.pair h3{margin-top:0;font-size:22px}
+figure{margin:24px 0;padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+figure .scroll{overflow-x:auto}
+figure svg{display:block;width:100%;min-width:560px;height:auto}
+figcaption{color:var(--mute);font-size:15px;margin-top:10px}
+figure img{display:block;max-width:100%;height:auto;border-radius:6px;border:1px solid var(--line)}
+.uses{padding-left:18px;margin:0 0 1em}.uses li{margin-bottom:8px}.uses span{display:block;color:var(--acc-ink)}
+.code{list-style:none;padding:0;margin:0 0 1em;display:grid;gap:8px}
+.code li{padding-left:16px;border-left:3px solid var(--line)}
+.code b{font-weight:600}
+.try{background:var(--soft);border-radius:10px;padding:18px;margin:12px 0 4px}
+.try h3{margin-top:0}
+.try pre{background:var(--bg)}
+.cp{position:relative}
+.cp button{position:absolute;top:8px;right:8px;font:600 13px "Instrument Sans",sans-serif;min-height:32px;padding:4px 12px;border-radius:6px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer}
+.cp button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.note{color:var(--mute);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+.tw{overflow-x:auto;margin:14px 0}
+.mark{color:var(--acc-ink);font-weight:600}
+.big{background:var(--acc);color:#fff}
+.big h2,.big p,.big a{color:#fff}
+.gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.gaps div{border:1px solid var(--line);border-radius:10px;padding:16px}
+.gaps h3{margin:0 0 6px;font-size:21px}
+.gaps p{margin:0;font-size:15.5px}
+dl{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:10px 24px;margin:0}
+dt{font-weight:600}
+dd{margin:0}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
+details{border-top:1px solid var(--line);padding:14px 0}
+summary{font-weight:600;font-size:18px;cursor:pointer;min-height:32px}
+details p{margin-top:10px}
+svg text{font-family:"Instrument Sans",system-ui,sans-serif}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="in hero">
+<div>
+<h1>Claude Managed Agents, from the ground up</h1>
+<p class="lede">Managed Agents runs the agent for you: the loop, the sandbox and the record of what happened. The agent registry adds what a company needs on top: rules, budgets, shared tools, logs and evals.</p>
+<p class="note">Start with how the repo is built, then read the features in order. Each one says what it is, why it matters, and where the code is.</p>
+</div>
+<svg viewBox="0 0 640 440" role="img" aria-label="Three layers: teams write agent files at the top, the agent registry in the middle checks policy, budgets and shared tools and keeps the logs and evals, and Claude Managed Agents at the bottom runs agents in sessions with a sandbox and an event stream.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="16" width="600" height="92" rx="10"/>
+<rect x="20" y="152" width="600" height="120" rx="10"/>
+</g>
+<text x="36" y="42" font-size="15" font-weight="600" fill="currentColor">Teams</text>
+<g font-size="11.5" fill="currentColor">
+<rect x="36" y="56" width="170" height="36" rx="6" fill="none" stroke="currentColor"/><text x="121" y="79" text-anchor="middle">agents/sre/log-triage.yaml</text>
+<rect x="234" y="56" width="170" height="36" rx="6" fill="none" stroke="currentColor"/><text x="319" y="79" text-anchor="middle">agents/eng/code-review.yaml</text>
+<rect x="432" y="56" width="170" height="36" rx="6" fill="none" stroke="currentColor"/><text x="517" y="79" text-anchor="middle">tools/sre/page_oncall.yaml</text>
+</g>
+<line x1="320" y1="108" x2="320" y2="150" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="332" y="134" font-size="12.5" fill="currentColor">register, run</text>
+<text x="36" y="178" font-size="15" font-weight="600" fill="currentColor">Agent registry (this repo)</text>
+<g font-size="13" fill="currentColor" text-anchor="middle">
+<rect x="36" y="192" width="132" height="30" rx="6" fill="none" stroke="currentColor"/><text x="102" y="212">Policy check</text>
+<rect x="180" y="192" width="132" height="30" rx="6" fill="none" stroke="currentColor"/><text x="246" y="212">Team budgets</text>
+<rect x="324" y="192" width="132" height="30" rx="6" fill="none" stroke="currentColor"/><text x="390" y="212">Shared tools</text>
+<rect x="468" y="192" width="136" height="30" rx="6" fill="none" stroke="currentColor"/><text x="536" y="212">Tool handlers</text>
+<rect x="36" y="230" width="204" height="30" rx="6" fill="none" stroke="currentColor"/><text x="138" y="250">Run log</text>
+<rect x="252" y="230" width="168" height="30" rx="6" fill="none" stroke="currentColor"/><text x="336" y="250">Evals</text>
+<rect x="432" y="230" width="172" height="30" rx="6" fill="none" stroke="currentColor"/><text x="518" y="250">Dashboard</text>
+</g>
+<line x1="230" y1="272" x2="230" y2="316" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="220" y="292" font-size="12.5" fill="currentColor" text-anchor="end">create agent, start session,</text><text x="220" y="308" font-size="12.5" fill="currentColor" text-anchor="end">send prompt and tool answers</text>
+<line x1="420" y1="316" x2="420" y2="274" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="432" y="292" font-size="12.5" fill="currentColor">events: what the agent</text><text x="432" y="308" font-size="12.5" fill="currentColor">did, tool calls, reply</text>
+<rect x="0" y="318" width="640" height="122" fill="#ff4a1c"/>
+<text x="24" y="346" font-size="15" font-weight="600" fill="#fff">Claude Managed Agents (Anthropic runs this)</text>
+<g font-size="13" fill="#fff" text-anchor="middle">
+<rect x="24" y="360" width="134" height="56" rx="6" fill="none" stroke="#fff"/><text x="91" y="384">Agents</text><text x="91" y="402" font-size="11.5">saved, versioned</text>
+<rect x="172" y="360" width="134" height="56" rx="6" fill="none" stroke="#fff"/><text x="239" y="384">Environment</text><text x="239" y="402" font-size="11.5">sandbox template</text>
+<rect x="320" y="360" width="134" height="56" rx="6" fill="none" stroke="#fff"/><text x="387" y="384">Sessions</text><text x="387" y="402" font-size="11.5">one per run, capped</text>
+<rect x="468" y="360" width="148" height="56" rx="6" fill="none" stroke="#fff"/><text x="542" y="384">Events</text><text x="542" y="402" font-size="11.5">what happened, in order</text>
+</g>
+</svg>
+</div></header>
+<nav class="scroll" aria-label="Sections">
+<a href="#architecture">How the repo is built</a>
+<a href="#f1">1. Managed Agents</a>
+<a href="#f2">2. Policy</a>
+<a href="#f3">3. Budgets</a>
+<a href="#f4">4. Shared tools</a>
+<a href="#f5">5. Logs and dashboard</a>
+<a href="#f6">6. Evals</a>
+</nav>
+
+<section class="band ch" id="architecture"><div class="in">
+<h2>How the repo is built</h2>
+<p>One Python package, <code>registry/</code>, plus YAML folders that teams edit. Everything goes through one class, <code>Platform</code> in <code>service.py</code>. Only <code>backends.py</code> talks to Managed Agents.</p>
+<h3>The big picture</h3>
+<p>This is the diagram from the README, updated with the two features added since: shared custom tools and evals. Three groups, left to right: the teams, our registry, and Managed Agents.</p>
+<figure><div class="scroll"><svg viewBox="0 0 900 430" role="img" aria-label="Teams send agent specs and run requests to the registry's HTTP API. The API sends specs through the policy check, which creates or updates the versioned agent on Managed Agents, and sends runs through the budget check, which starts a session with a budget cap. The session sends custom tool calls to the shared tools, which send results back, and streams events into the run log. Evals launch runs through the budget check and grade answers from the run log. The agent version and shared environment feed each session.">
+<defs><marker id="aB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1" opacity=".45">
+<rect x="10" y="30" width="170" height="250" rx="10" stroke-dasharray="4 4"/>
+<rect x="210" y="30" width="400" height="380" rx="10" stroke-dasharray="4 4"/>
+</g>
+<rect x="700" y="30" width="190" height="380" rx="10" fill="#ff4a1c" opacity=".1"/>
+<rect x="700" y="30" width="190" height="380" rx="10" fill="none" stroke="#ff4a1c" stroke-width="1.5"/>
+<g font-size="13" font-weight="600" fill="currentColor">
+<text x="22" y="52">Teams</text>
+<text x="222" y="52">Agent registry (this repo)</text>
+<text x="712" y="52" fill="#ff4a1c">Claude Managed Agents</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="110" width="150" height="50" rx="8"/>
+<rect x="20" y="210" width="150" height="50" rx="8"/>
+<rect x="230" y="140" width="140" height="50" rx="8"/>
+<rect x="230" y="330" width="140" height="56" rx="8"/>
+<rect x="430" y="60" width="160" height="50" rx="8"/>
+<rect x="430" y="140" width="160" height="50" rx="8"/>
+<rect x="430" y="225" width="160" height="50" rx="8"/>
+<rect x="430" y="330" width="160" height="56" rx="8"/>
+<rect x="720" y="60" width="150" height="50" rx="8"/>
+<rect x="720" y="150" width="150" height="150" rx="8" stroke="#ff4a1c" stroke-width="2"/>
+<rect x="720" y="340" width="150" height="50" rx="8"/>
+</g>
+<g font-size="13" fill="currentColor" text-anchor="middle">
+<text x="95" y="132">Agent spec</text><text x="95" y="149" font-size="11">agents/team/name.yaml</text>
+<text x="95" y="232">CLI or HTTP client</text><text x="95" y="249" font-size="11">register agents, start runs</text>
+<text x="300" y="161">HTTP API</text><text x="300" y="178">+ dashboard</text>
+<text x="300" y="353">Evals</text><text x="300" y="370" font-size="11">cases + graders</text>
+<text x="510" y="90">Policy check</text>
+<text x="510" y="161">Budget check</text><text x="510" y="178" font-size="11">and reserve</text>
+<text x="510" y="246">Shared custom tools</text><text x="510" y="263" font-size="11">tools/owner/name</text>
+<text x="510" y="353">Run log (SQLite)</text><text x="510" y="370" font-size="11">runs, events, audit</text>
+<text x="795" y="81">Agents</text><text x="795" y="98" font-size="11">saved, versioned</text>
+<text x="795" y="216" font-weight="600">Sessions</text><text x="795" y="234" font-size="11">one per run,</text><text x="795" y="249" font-size="11">with a budget cap</text>
+<text x="795" y="361">Shared environment</text><text x="795" y="378" font-size="11">sandbox template</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#aB)">
+<path d="M170 135 L228 158"/>
+<path d="M170 235 L228 175"/>
+<path d="M370 152 H395 V85 H428"/>
+<path d="M370 165 H428"/>
+<path d="M370 342 H402 V182 H428"/>
+<path d="M590 85 H718"/>
+<path d="M590 165 H718"/>
+<path d="M720 236 H592"/>
+<path d="M590 264 H718"/>
+<path d="M720 288 H660 V358 H592"/>
+<path d="M430 374 H372"/>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#aB)">
+<path d="M795 110 V148"/>
+<path d="M795 340 V302"/>
+</g>
+<g font-size="11.5" fill="currentColor" text-anchor="middle">
+<text x="654" y="78">create / update</text>
+<text x="654" y="158">start session</text><text x="654" y="182">with a budget</text>
+<text x="654" y="229">custom tool call</text>
+<text x="654" y="280">tool result</text>
+<text x="640" y="330" text-anchor="end">events</text>
+<text x="401" y="400">answers to grade</text>
+<text x="808" y="133" text-anchor="start">pinned</text>
+<text x="808" y="325" text-anchor="start">sandbox</text>
+</g>
+<text x="410" y="300" font-size="11.5" fill="currentColor" text-anchor="start">eval runs</text>
+</svg></div>
+<figcaption>Solid arrows show what calls what, or where data goes. Dashed arrows: each session uses one saved agent version and gets its own sandbox built from the shared environment. Only the orange group runs on Anthropic's side. Evals start runs the same way a team would, so every eval run passes the same budget check. The dashboard reads the run log.</figcaption></figure>
+<h3>Inside the registry: which file does what</h3>
+<figure><div class="scroll"><svg viewBox="0 0 900 520" role="img" aria-label="Module map. The CLI, the HTTP API with dashboard, and the eval runners all call Platform in service.py. Platform calls policy.py, tools.py, store.py and runlog.py, and calls backends.py, which calls the Managed Agents API through the Anthropic SDK. YAML folders are read by policy, tools and evals. The dashboard reads the store.">
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="13" fill="currentColor">
+<text x="20" y="22" font-weight="600">Front doors</text>
+<text x="20" y="152" font-weight="600">Core</text>
+<text x="20" y="262" font-weight="600">Helpers</text>
+<text x="20" y="402" font-weight="600">Runtime</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="40" y="32" width="230" height="62" rx="8"/>
+<rect x="335" y="32" width="230" height="62" rx="8"/>
+<rect x="630" y="32" width="250" height="62" rx="8"/>
+<rect x="300" y="160" width="300" height="62" rx="8" stroke-width="2.5"/>
+<rect x="40" y="272" width="150" height="62" rx="8"/>
+<rect x="210" y="272" width="150" height="62" rx="8"/>
+<rect x="380" y="272" width="150" height="62" rx="8"/>
+<rect x="550" y="272" width="150" height="62" rx="8"/>
+<rect x="720" y="272" width="160" height="62" rx="8"/>
+<rect x="300" y="412" width="300" height="62" rx="8"/>
+</g>
+<rect x="650" y="412" width="230" height="62" rx="8" fill="#ff4a1c"/>
+<g font-size="13" fill="currentColor" text-anchor="middle">
+<text x="155" y="58" font-weight="600">cli.py</text><text x="155" y="78" font-size="12">python -m registry …</text>
+<text x="450" y="58" font-weight="600">api.py + dashboard.py</text><text x="450" y="78" font-size="12">HTTP API and dashboard pages</text>
+<text x="755" y="58" font-weight="600">evals.py, platform_evals.py</text><text x="755" y="78" font-size="12">run suites, grade results</text>
+<text x="450" y="186" font-weight="600">service.py: Platform</text><text x="450" y="206" font-size="12">register, budgets, create and execute runs</text>
+<text x="115" y="298" font-weight="600">policy.py</text><text x="115" y="318" font-size="12">rules, agent payload</text>
+<text x="285" y="298" font-weight="600">tools.py</text><text x="285" y="318" font-size="12">catalog, run handlers</text>
+<text x="455" y="298" font-weight="600">store.py</text><text x="455" y="318" font-size="12">SQLite: runs, events</text>
+<text x="625" y="298" font-weight="600">runlog.py</text><text x="625" y="318" font-size="12">events → metrics</text>
+<text x="800" y="298" font-weight="600">spec.py</text><text x="800" y="318" font-size="12">YAML → AgentSpec</text>
+<text x="450" y="438" font-weight="600">backends.py</text><text x="450" y="458" font-size="12">ManagedAgentsBackend, FakeBackend</text>
+</g>
+<g font-size="13" fill="#fff" text-anchor="middle"><text x="765" y="438" font-weight="600">Managed Agents API</text><text x="765" y="458" font-size="12">agents, sessions, events</text></g>
+<g stroke="currentColor" stroke-width="1.5" fill="none">
+<line x1="155" y1="94" x2="360" y2="158" marker-end="url(#a0)"/>
+<line x1="450" y1="94" x2="450" y2="158" marker-end="url(#a0)"/>
+<line x1="755" y1="94" x2="540" y2="158" marker-end="url(#a0)"/>
+<line x1="330" y1="222" x2="130" y2="270" marker-end="url(#a0)"/>
+<line x1="380" y1="222" x2="290" y2="270" marker-end="url(#a0)"/>
+<line x1="450" y1="222" x2="455" y2="270" marker-end="url(#a0)"/>
+<line x1="520" y1="222" x2="615" y2="270" marker-end="url(#a0)"/>
+<line x1="575" y1="222" x2="790" y2="270" marker-end="url(#a0)"/>
+<line x1="540" y1="222" x2="540" y2="410" marker-end="url(#a0)"/>
+<line x1="600" y1="436" x2="648" y2="436" marker-end="url(#a0)"/>
+<line x1="648" y1="456" x2="600" y2="456" marker-end="url(#a0)"/>
+<path d="M290 444 C 230 444, 285 380, 285 336" stroke-dasharray="5 4" marker-end="url(#a0)"/>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="604" y="428">calls</text>
+<text x="604" y="474">events</text>
+<text x="150" y="400">custom tool call</text><text x="150" y="416">→ ToolExecutor</text>
+<text x="548" y="372">start session,</text><text x="548" y="388">run, read events</text>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="40" y="500">YAML read from disk: agents/ by spec.py, config/policy.yaml by service.py, tools/ by tools.py, evals/ by evals.py.</text>
+</g>
+</svg></div>
+<figcaption>Every solid arrow means "calls". The front doors call Platform; Platform calls the helpers and the backend; only the backend talks to Managed Agents (orange), and events come back the same way. Dashed arrow: when the agent asks for a custom tool mid-run, the backend hands the call to tools.py.</figcaption></figure>
+<div class="tw"><table class="stack">
+<thead><tr><th>Folder or file</th><th>What's in it</th></tr></thead>
+<tbody>
+<tr><td><code>agents/&lt;team&gt;/*.yaml</code></td><td>One file per agent, written by the team</td></tr>
+<tr><td><code>config/policy.yaml</code></td><td>Platform rules and team budgets, owned by the platform team</td></tr>
+<tr><td><code>tools/&lt;team&gt;/</code></td><td>Shared custom tools: a YAML definition and a Python handler each</td></tr>
+<tr><td><code>evals/&lt;team&gt;/&lt;agent&gt;/</code></td><td>Eval tasks for one agent</td></tr>
+<tr><td><code>registry/</code></td><td>The platform code shown in the diagram</td></tr>
+</tbody></table></div>
+</div></section>
+<section class="band ch" id="f1"><div class="in">
+<div class="num">Feature 1</div>
+<h2>Managed Agents runs the agent</h2>
+<div class="pair"><div><h3>What it is</h3><p>An <b>agent</b> is a saved recipe: model, instructions, tools. Each change makes a new <b>version</b>. An <b>environment</b> is the template for a sandbox. A <b>session</b> is one run: the agent works in a fresh sandbox, in a loop of think, call a tool, read the result, until done. While it works, the session sends <b>events</b> (tool called, result, reply, idle).</p></div><div><h3>Why it matters</h3><p>To run an agent yourself, your team would have to build and operate five things (below). Managed Agents runs them for you, so what's left for us is small: create the agent, start a session, listen to events, answer custom tool calls. In this repo that is about 80 lines in <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L42-L152">backends.py</a>.</p>
+<p><b>Where it fits:</b> tasks where the agent has to do work, not just answer (read a log with grep, review a diff, run a script), on a platform where many teams need agents and nobody wants to run agent infrastructure.</p></div></div>
+<div class="gaps"><div><h3>The loop</h3><p>You'd build: calling the model, running the tool it asks for, giving it the result, and repeating until done.</p><p class="mark" style="margin-top:6px">Managed Agents: Anthropic runs it. Our code never calls the model.</p></div><div><h3>A safe place to run commands</h3><p>You'd build: the agent runs shell commands and writes files, so each run needs its own locked-down computer.</p><p class="mark" style="margin-top:6px">Managed Agents: a fresh sandbox per session, with limited network.</p></div><div><h3>History</h3><p>You'd build: every step saved, even if your connection drops mid-run.</p><p class="mark" style="margin-top:6px">Managed Agents: every event of a session is stored by Anthropic. Read it in the Console, or through the API. After each run our registry copies it into its own run log (<a href="#f5">Feature 5</a>).</p></div><div><h3>A viewer</h3><p>You'd build: a way to read what the agent did, step by step.</p><p class="mark" style="margin-top:6px">Managed Agents: the Console shows every session.</p></div><div><h3>A spending limit</h3><p>You'd build: a way to stop a run before it costs too much.</p><p class="mark" style="margin-top:6px">Managed Agents: a hard dollar cap on each session (one run), set when it starts. Before every model call it checks the cost so far and pauses the run at the cap. Caps per agent and per team come from the registry (<a href="#f3">Feature 3</a>).</p></div></div>
+<figure><div class="scroll"><svg viewBox="0 0 900 300" role="img" aria-label="The agent is created once and each run starts a session pinned to an agent version. The session runs in a sandbox built from the environment and streams events back to the registry, which sends the prompt and tool answers in.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="40" width="190" height="90" rx="8"/>
+<rect x="20" y="180" width="190" height="80" rx="8"/>
+<rect x="300" y="30" width="330" height="240" rx="10" stroke="#ff4a1c" stroke-width="2.5"/>
+<rect x="320" y="150" width="290" height="100" rx="8" stroke-dasharray="5 4"/>
+<rect x="720" y="100" width="160" height="110" rx="8"/>
+</g>
+<g fill="currentColor" font-size="14">
+<text x="115" y="68" text-anchor="middle" font-weight="600">Agent</text>
+<text x="115" y="90" text-anchor="middle" font-size="12.5">model, system prompt, tools</text>
+<text x="115" y="110" text-anchor="middle" font-size="12.5">versions: v1, v2, v3…</text>
+<text x="115" y="210" text-anchor="middle" font-weight="600">Environment</text>
+<text x="115" y="232" text-anchor="middle" font-size="12.5">sandbox template, networking</text>
+<text x="465" y="58" text-anchor="middle" font-weight="600">Session (one run)</text>
+<text x="465" y="82" text-anchor="middle" font-size="12.5">pinned to agent v2 · budget $0.50</text>
+<text x="465" y="110" text-anchor="middle" font-size="12.5">loop: think → call tool → read result → …</text>
+<text x="465" y="178" text-anchor="middle" font-weight="600">Sandbox</text>
+<text x="465" y="200" text-anchor="middle" font-size="12.5">bash, read, write, grep run here</text>
+<text x="465" y="222" text-anchor="middle" font-size="12.5">fresh for every session</text>
+<text x="800" y="140" text-anchor="middle" font-weight="600">Your code</text>
+<text x="800" y="162" text-anchor="middle" font-size="12.5">(the registry)</text>
+<text x="800" y="184" text-anchor="middle" font-size="12.5">listens and answers</text>
+</g>
+<g stroke="currentColor" stroke-width="1.5" fill="none">
+<line x1="210" y1="85" x2="298" y2="85" marker-end="url(#a1)"/>
+<line x1="210" y1="220" x2="318" y2="210" marker-end="url(#a1)"/>
+<line x1="632" y1="130" x2="718" y2="130" marker-end="url(#a1)"/>
+<line x1="718" y1="180" x2="632" y2="180" marker-end="url(#a1)"/>
+</g>
+<g font-size="12.5" fill="currentColor">
+<text x="218" y="76">runs version</text>
+<text x="640" y="122">events</text><text x="226" y="240">builds</text>
+<text x="640" y="200">prompt,</text>
+<text x="640" y="216">tool answers</text>
+</g>
+</svg></div><figcaption>The agent and environment are set up once. Every run starts a new session that uses one agent version and gets a sandbox from the environment. Events go out to our code; the prompt and tool answers come in. The orange box runs on Anthropic's side.</figcaption></figure>
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>Set up once:</b> create the environment <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L58-L62">backends.py lines 58–62</a>, create the agent <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L64-L66">backends.py lines 64–66</a>, new version on change <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L68-L72">backends.py lines 68–72</a></li><li><b>Every run:</b> start a session with a dollar cap <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L74-L82">backends.py lines 74–82</a>, then send the prompt and read events until it's done <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L84-L139">backends.py lines 84–139</a></li><li><b>After the run:</b> re-read all events and read the cost <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L141-L152">backends.py lines 141–152</a></li></ul>
+</div></section><section class="band ch" id="f2"><div class="in">
+<div class="num">Feature 2</div>
+<h2>Policy: one set of rules for every team</h2>
+<div class="pair"><div><h3>What it is</h3><p>A team describes its agent in one YAML file (a <b>spec</b>). The platform team keeps one <b>policy</b> file: allowed models, tools and MCP hosts, limits, and which teams are onboarded. On register, the spec is checked against the policy, and only a spec that passes is created on Managed Agents.</p></div><div><h3>Why it matters</h3><p>Teams ship agents without writing SDK code, and a bad spec never reaches Anthropic. Every problem is listed at once, and every rejection is logged.</p></div></div>
+<figure><div class="scroll"><svg viewBox="0 0 900 260" role="img" aria-label="Register: spec file, policy check, then create or update the agent on Managed Agents, or reject and log. Run: team budget check, cap is the smallest of agent cap, platform max and team remaining, then start a session with that cap, which Managed Agents enforces.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="13" fill="currentColor">
+<text x="20" y="30" font-weight="600" font-size="14">Register (once per change)</text>
+<text x="20" y="160" font-weight="600" font-size="14">Run (every time)</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="44" width="150" height="52" rx="8"/>
+<rect x="220" y="44" width="170" height="52" rx="8"/>
+<rect x="440" y="44" width="200" height="52" rx="8"/>
+<rect x="690" y="44" width="190" height="52" rx="8" stroke="#ff4a1c" stroke-width="2.5"/>
+<rect x="20" y="174" width="150" height="52" rx="8"/>
+<rect x="220" y="174" width="170" height="52" rx="8"/>
+<rect x="440" y="174" width="200" height="52" rx="8"/>
+<rect x="690" y="174" width="190" height="52" rx="8" stroke="#ff4a1c" stroke-width="2.5"/>
+<line x1="170" y1="70" x2="218" y2="70" marker-end="url(#a2)"/>
+<line x1="390" y1="70" x2="438" y2="70" marker-end="url(#a2)"/>
+<line x1="640" y1="70" x2="688" y2="70" marker-end="url(#a2)"/>
+<line x1="305" y1="96" x2="305" y2="128" marker-end="url(#a2)"/>
+<line x1="170" y1="200" x2="218" y2="200" marker-end="url(#a2)"/>
+<line x1="390" y1="200" x2="438" y2="200" marker-end="url(#a2)"/>
+<line x1="640" y1="200" x2="688" y2="200" marker-end="url(#a2)"/>
+<line x1="305" y1="226" x2="305" y2="252" marker-end="url(#a2)"/>
+</g>
+<g font-size="13" fill="currentColor" text-anchor="middle">
+<text x="95" y="66">spec YAML</text><text x="95" y="84" font-size="12">written by the team</text>
+<text x="305" y="66">policy check</text><text x="305" y="84" font-size="12">config/policy.yaml</text>
+<text x="540" y="66">translate to agent</text><text x="540" y="84" font-size="12">platform defaults added</text>
+<text x="785" y="66">create or update</text><text x="785" y="84" font-size="12">new version if changed</text>
+<text x="305" y="146" font-size="12">fails → 422, logged as a refusal</text>
+<text x="95" y="196">"run log-triage"</text><text x="95" y="214" font-size="12">from CLI or HTTP</text>
+<text x="305" y="196">team budget</text><text x="305" y="214" font-size="12">spent + reserved</text>
+<text x="540" y="196">cap = smallest of</text><text x="540" y="214" font-size="12">agent, platform, team left</text>
+<text x="785" y="196">start session</text><text x="785" y="214" font-size="12">Managed Agents stops at cap</text>
+</g>
+<text x="318" y="246" font-size="12" fill="currentColor">nothing left → 402, logged</text>
+</svg></div><figcaption>Top row: registering. The policy check runs in the registry; if it fails (downward arrow) nothing is sent. Bottom row: running, covered in Feature 3. Orange boxes are the calls to Managed Agents.</figcaption></figure>
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>A spec:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/agents/sre/log-triage.yaml">agents/sre/log-triage.yaml</a></li><li><b>The rules:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/config/policy.yaml">config/policy.yaml</a></li><li><b>The check:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/policy.py#L29-L75">policy.py lines 29–75</a></li><li><b>Spec to Managed Agents agent, unrequested tools turned off:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/policy.py#L104-L155">policy.py lines 104–155</a></li><li><b>Register: reject, create, update or skip if unchanged:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/service.py#L128-L155">service.py lines 128–155</a></li></ul>
+</div></section><section class="band ch" id="f3"><div class="in">
+<div class="num">Feature 3</div>
+<h2>Budgets: no team can overspend</h2>
+<div class="pair"><div><h3>What it is</h3><p>Each team has a monthly budget in the policy. Before a run, the registry checks what the team has spent and reserved this month. It then sets a cap for this one session: the smallest of the agent's own cap, the platform maximum, and what the team has left. Managed Agents enforces that cap itself: it prices everything the session uses (tokens, plus running time) at list price, checks the total before every model call, and pauses the session once it reaches the cap. The call already in progress can finish, so a run can end slightly over the cap, by at most one model call.</p><p>Example: <code>sre/log-triage</code> asks for $0.50 per run. If SRE has $40 left this month, the session cap is $0.50. If SRE has only $0.20 left, the same agent's next session gets a $0.20 cap. If nothing is left, the run is refused.</p></div><div><h3>Why it matters</h3><p>Two layers: the registry refuses a run when the month is used up, and Managed Agents stops a single runaway session at its cap. Running sessions count their full cap as reserved, so parallel runs can't overshoot.</p></div></div>
+
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>Team budgets:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/config/policy.yaml#L45-L51">policy.yaml lines 45–51</a></li><li><b>Spent and remaining:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/service.py#L168-L179">service.py lines 168–179</a></li><li><b>Check, reserve, set the cap (look for cap = min):</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/service.py#L194-L233">service.py lines 194–233</a></li><li><b>The cap sent to Managed Agents:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L37-L39">backends.py lines 37–39</a></li></ul>
+</div></section><section class="band ch" id="f4"><div class="in">
+<div class="num">Feature 4</div>
+<h2>Shared custom tools</h2>
+<div class="pair"><div><h3>What it is</h3><p>A custom tool is one the agent can call but our code runs. The team that owns a system publishes it once in <code>tools/&lt;team&gt;/</code> and says who may use it. Other teams list it in their spec. Managed Agents checks each call first (the auto permission policy); then the registry checks sharing and input, runs the handler, and sends the answer back.</p></div><div><h3>Why it matters</h3><p>Agents can reach internal systems without ever getting their credentials. One team writes a tool, every team reuses it. Tools that change things, like paging someone, are dry runs unless the platform turns them on.</p></div></div>
+<figure><div class="scroll"><svg viewBox="0 0 900 320" role="img" aria-label="Custom tool round trip: Managed Agents first checks the call, then sends agent.custom_tool_use marked allow to the registry. The registry runs its own checks, calls the internal system, and sends user.custom_tool_result back so the agent resumes.">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="currentColor" font-size="14" font-weight="600" text-anchor="middle">
+<text x="140" y="24">Managed Agents session</text>
+<text x="500" y="24">Registry (ToolExecutor)</text>
+<text x="800" y="24">Internal system</text>
+</g>
+<g stroke="currentColor" stroke-width="1" stroke-dasharray="3 4">
+<line x1="500" y1="34" x2="500" y2="310"/><line x1="800" y1="34" x2="800" y2="310"/>
+</g>
+<rect x="30" y="34" width="220" height="276" fill="none" stroke="#ff4a1c" stroke-width="2.5" rx="8"/>
+<g fill="currentColor" font-size="12.5">
+<text x="46" y="60">0. Agent asks for</text>
+<text x="46" y="76">service_owner_lookup.</text>
+<text x="46" y="96">Managed Agents checks</text>
+<text x="46" y="112">the call (auto policy):</text>
+<text x="46" y="128">allow, deny or ask</text>
+<text x="262" y="132">1. agent.custom_tool_use, marked allow</text>
+<text x="46" y="170">session idles,</text>
+<text x="46" y="186">waiting for our answer</text>
+<text x="514" y="164">2. our checks: allowed? shared with</text>
+<text x="514" y="180">team sre? input valid? refusals logged</text>
+<text x="600" y="206">3. handler looks up the owner</text>
+<text x="600" y="250">owner: payments, on call: dana.k</text>
+<text x="262" y="270">4. user.custom_tool_result (the answer)</text>
+<text x="46" y="296">agent resumes</text>
+</g>
+<g stroke="currentColor" stroke-width="1.6" fill="none">
+<line x1="250" y1="140" x2="496" y2="140" marker-end="url(#a3)"/>
+<line x1="504" y1="214" x2="796" y2="214" marker-end="url(#a3)"/>
+<line x1="796" y1="236" x2="504" y2="236" marker-end="url(#a3)"/>
+<line x1="496" y1="278" x2="254" y2="278" marker-end="url(#a3)"/>
+</g>
+</svg></div><figcaption>Time runs top to bottom, steps 0 to 4. The orange box is the Managed Agents session; the registry and the internal system are ours. A call Managed Agents denies stops at step 0.</figcaption></figure>
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>A tool:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/tools/sre/page_oncall.yaml">page_oncall.yaml</a> and its handler <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/tools/sre/page_oncall.py">page_oncall.py</a></li><li><b>Who may use it:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/tools.py#L61-L62">tools.py lines 61–62</a></li><li><b>Sharing checked on register:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/policy.py#L78-L96">policy.py lines 78–96</a></li><li><b>Running a call: sharing, input, handler:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/tools.py#L190-L231">tools.py lines 190–231</a></li><li><b>Where the backend answers the call:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/backends.py#L112-L128">backends.py lines 112–128</a></li><li><b>Managed Agents' own check on each call:</b> <a href="https://github.com/snigdha97/agent-registry/pull/11">PR 11</a></li></ul>
+</div></section><section class="band ch" id="f5"><div class="in">
+<div class="num">Feature 5</div>
+<h2>Run log and dashboard</h2>
+<div class="pair"><div><h3>What it is</h3><p>Every event from every session is saved next to its run. From the events, the registry works out time, time to first action, tokens, model calls and tool calls, the same way for any runtime. A separate audit log records what the platform refused. <code>python -m registry serve</code> shows it all on four pages: Overview, Runs, Evals, Refusals.</p></div><div><h3>Why it matters</h3><p>You can see what an agent did step by step, and why the platform said no. Because numbers come from events, another platform can be measured the same way.</p></div></div>
+<figure><div class="scroll"><svg viewBox="0 0 900 220" role="img" aria-label="Session events are stored per run, summarised into metrics and a timeline, and shown on the dashboard. Refusals from policy, budget and tools go to an audit log shown on the Refusals page.">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="30" width="170" height="64" rx="8" stroke="#ff4a1c" stroke-width="2.5"/>
+<rect x="250" y="30" width="180" height="64" rx="8"/>
+<rect x="490" y="30" width="180" height="64" rx="8"/>
+<rect x="730" y="30" width="150" height="160" rx="8"/>
+<rect x="20" y="126" width="170" height="64" rx="8"/>
+<rect x="250" y="126" width="180" height="64" rx="8"/>
+<line x1="190" y1="62" x2="248" y2="62" marker-end="url(#a4)"/>
+<line x1="430" y1="62" x2="488" y2="62" marker-end="url(#a4)"/>
+<line x1="670" y1="62" x2="728" y2="62" marker-end="url(#a4)"/>
+<line x1="190" y1="158" x2="248" y2="158" marker-end="url(#a4)"/>
+<line x1="430" y1="158" x2="728" y2="158" marker-end="url(#a4)"/>
+</g>
+<g fill="currentColor" font-size="13" text-anchor="middle">
+<text x="105" y="58" font-weight="600">Session events</text><text x="105" y="78" font-size="12">from Managed Agents</text>
+<text x="340" y="58" font-weight="600">run_events table</text><text x="340" y="78" font-size="12">every event, no duplicates</text>
+<text x="580" y="58" font-weight="600">runlog.py</text><text x="580" y="78" font-size="12">metrics + timeline</text>
+<text x="805" y="62" font-weight="600">Dashboard</text>
+<text x="805" y="90" font-size="12">Overview</text><text x="805" y="110" font-size="12">Runs</text><text x="805" y="130" font-size="12">Evals</text><text x="805" y="150" font-size="12">Refusals</text>
+<text x="105" y="154" font-weight="600">Platform says no</text><text x="105" y="174" font-size="12">policy, budget, tool</text>
+<text x="340" y="154" font-weight="600">platform_events</text><text x="340" y="174" font-size="12">the audit log</text>
+</g>
+</svg></div><figcaption>Arrows show where data goes. Top: events from a Managed Agents session (orange) are stored, summarised and shown. Bottom: refusals are written to the audit log, which the Refusals page reads.</figcaption></figure>
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>Save each event as it arrives, then compute the numbers:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/service.py#L235-L300">service.py lines 235–300</a></li><li><b>The tables:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/store.py#L15-L104">store.py lines 15–104</a></li><li><b>Events to summary and timeline:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/runlog.py#L43-L141">runlog.py lines 43–141</a></li><li><b>Dashboard pages:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/dashboard.py">dashboard.py</a></li></ul>
+</div></section><section class="band ch" id="f6"><div class="in">
+<div class="num">Feature 6</div>
+<h2>Evals: task, run, grader</h2>
+<div class="pair"><div><h3>What it is</h3><p>A <b>task</b> is one input plus what a good answer must do. A <b>run</b> is the agent trying it once, through the platform like any run. A <b>grader</b> is code that checks the run and says pass or fail. Example: two log-triage tasks start from the same incident. In one it recovered, so the agent must not page; in the other it is still failing, so it must page (as a dry run). Both must name the real cause, a missing timeout setting.</p><p>A second suite, <code>platform/guarantees</code>, tests the platform itself: policy, budgets, the session cap, tools and the log.</p></div><div><h3>Why it matters</h3><p>Without evals, "it works" means "it looked fine once". Fixed tasks can be rerun after every change, and on another platform to compare scores.</p></div></div>
+<figure><div class="scroll"><svg viewBox="0 0 900 230" role="img" aria-label="A task, made of an incident log and case.yaml, goes to a run of sre/log-triage on Managed Agents tagged as an eval. The grader reads the answer and the event log and produces pass or fail per check, which roll up into a pass rate per runtime.">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="30" width="200" height="150" rx="8"/>
+<rect x="290" y="30" width="200" height="150" rx="8" stroke="#ff4a1c" stroke-width="2.5"/>
+<rect x="560" y="30" width="180" height="150" rx="8"/>
+<rect x="790" y="70" width="95" height="70" rx="8"/>
+<line x1="220" y1="105" x2="288" y2="105" marker-end="url(#a5)"/>
+<line x1="490" y1="105" x2="558" y2="105" marker-end="url(#a5)"/>
+<line x1="740" y1="105" x2="788" y2="105" marker-end="url(#a5)"/>
+</g>
+<g fill="currentColor" font-size="13" text-anchor="middle">
+<text x="120" y="56" font-weight="600" font-size="15">Task</text>
+<text x="120" y="82">incident.log</text>
+<text x="120" y="102">case.yaml:</text>
+<text x="120" y="122" font-size="12">must find the cause</text>
+<text x="120" y="140" font-size="12">must call the owner lookup</text>
+<text x="120" y="158" font-size="12">page or don't page</text>
+<text x="390" y="56" font-weight="600" font-size="15">Run</text>
+<text x="390" y="82">sre/log-triage</text>
+<text x="390" y="102">on Managed Agents</text>
+<text x="390" y="130" font-size="12">purpose = eval</text>
+<text x="390" y="148" font-size="12">eval budget pool</text>
+<text x="390" y="166" font-size="12">× reps</text>
+<text x="650" y="56" font-weight="600" font-size="15">Grader</text>
+<text x="650" y="82" font-size="12">reads the answer</text>
+<text x="650" y="100" font-size="12">and the event log</text>
+<text x="650" y="128" font-size="12">✓ / ✗ for each check</text>
+<text x="650" y="146" font-size="12">all ✓ = case passes</text>
+<text x="837" y="100" font-weight="600">Score</text>
+<text x="837" y="120" font-size="12">per runtime</text>
+</g>
+</svg></div><figcaption>Left to right: a task becomes a run on Managed Agents (orange), which the grader checks. More reps run each task several times.</figcaption></figure>
+<h3>Where it's implemented</h3>
+<ul class="code"><li><b>The two tasks:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/evals/sre/log-triage/cases/01-recovered-after-rollback/case.yaml">recovered</a>, <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/evals/sre/log-triage/cases/02-still-failing-pages-owner/case.yaml">still failing</a></li><li><b>Graders:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/evals.py#L79-L106">evals.py lines 79–106</a> (answer), <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/evals.py#L109-L142">evals.py lines 109–142</a> (tool calls)</li><li><b>Running a suite:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/evals.py#L145-L168">evals.py lines 145–168</a></li><li><b>Platform guarantees:</b> <a href="https://github.com/snigdha97/agent-registry/blob/b13b988fa1eb9a06e11054d046cf542d073597b6/registry/platform_evals.py#L78-L224">platform_evals.py lines 78–224</a></li></ul>
+</div></section>
+</body>
+</html>
