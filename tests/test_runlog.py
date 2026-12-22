@@ -71,10 +71,10 @@ def test_denied_tool_calls_are_logged(platform, monkeypatch):
     backend = platform.backend
     original = backend.run
 
-    def run_with_denied_call(session_id, prompt, on_event, max_seconds, tools=None):
+    def run_with_denied_call(session_id, prompt, on_event, max_seconds, **kwargs):
         on_event({"id": "sevt_denied", "type": "agent.tool_use", "name": "bash",
                   "input": {"command": "curl evil"}, "evaluated_permission": "ask"})
-        return original(session_id, prompt, on_event, max_seconds, tools=tools)
+        return original(session_id, prompt, on_event, max_seconds, **kwargs)
 
     monkeypatch.setattr(backend, "run", run_with_denied_call)
     run = _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")

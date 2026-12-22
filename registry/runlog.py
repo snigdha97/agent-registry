@@ -69,6 +69,14 @@ def tool_calls(events: list[dict]) -> list[dict]:
     return calls
 
 
+def grader_verdicts(events: list[dict]) -> list[dict]:
+    """What Managed Agents' built-in grader said about each draft, in order.
+    Empty for runs without an outcome."""
+    return [{"draft": e.get("iteration", 0) + 1,  # Managed Agents counts from 0
+             "result": e.get("result", "?"), "explanation": e.get("explanation", "")}
+            for e in events if e.get("type") == "span.outcome_evaluation_end"]
+
+
 def summarize(events: list[dict]) -> dict:
     """Counts and totals for one run, read from its events."""
     usage = [e.get("model_usage") or {} for e in events if e.get("type") == "span.model_request_end"]
@@ -109,6 +117,11 @@ def timeline(events: list[dict]) -> list[dict]:
         row = None
         if etype == "user.message":
             row = ("input", "Prompt", _short(_text(e.get("content")), 240))
+        elif etype == "user.define_outcome":
+            row = ("input", "Prompt, with a rubric", _short(e.get("description") or "", 240))
+        elif etype == "span.outcome_evaluation_end":
+            [v] = grader_verdicts([e])
+            row = ("grader", f"Grader on draft {v['draft']}: {v['result'].replace('_', ' ')}", v["explanation"])
         elif etype == "agent.message":
             row = ("message", "Agent reply", _text(e.get("content")))
         elif etype in TOOL_PAIRS:

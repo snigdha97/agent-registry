@@ -16,11 +16,37 @@ system: |
   Call metric_lookup once for each metric, to learn whether higher or lower
   is better and who owns it.
 
-  Reply with:
-  1. A table: each metric's total for the latest 7 days, its total for the 7
+  Write a summary with:
+  1. One opening sentence: the biggest change this week, with its number.
+  2. A table: each metric's total for the latest 7 days, its total for the 7
      days before, the percent change, and whether that is better or worse.
-  2. Odd days: any day more than 30% above or below that metric's daily
+  3. Odd days: any day more than 30% above or below that metric's daily
      average for the whole file. Give the date (as YYYY-MM-DD), the value and
      the team that owns the metric. If there are none, write "No odd days".
 
   Keep it under 200 words. Do not guess at causes the data cannot show.
+
+  Save the finished summary to /mnt/session/outputs/summary.md, then reply
+  with the same full text. If you are asked to revise it, do both again.
+
+# Managed Agents' built-in grader reads summary.md and checks it against this
+# rubric. If something fails, the agent gets the feedback and tries again.
+# The rubric covers how the summary reads; evals/ checks that it is right.
+# Evals run without this, so they score the agent's first try.
+outcome:
+  max_iterations: 3
+  rubric: |
+    Grade the file /mnt/session/outputs/summary.md. Its reader is a busy
+    manager who is not an analyst.
+
+    1. The first sentence says what changed most this week, with its number,
+       in everyday words.
+    2. The table has a row for each metric, with both weekly totals, the
+       percent change, and whether that is better or worse.
+    3. Every number and claim in the text agrees with the table.
+    4. Each odd day has a date, a value and an owning team. If there are no
+       odd days, it says "No odd days".
+    5. It does not guess why a number moved.
+    6. It is under 200 words and uses no unexplained statistics terms.
+
+    For each criterion that fails, say what is wrong and how to fix it.

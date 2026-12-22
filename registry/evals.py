@@ -13,7 +13,9 @@ dashboard can put several runtimes' scores side by side.
 
 Graders are plain code checks. They test what can be checked exactly (did it
 finish, is the verdict right, does it give the right total, did it call the
-shared tool); they do not judge how well the answer is written.
+shared tool); they do not judge how well the answer is written. An agent's
+`outcome` rubric does that on normal runs. It is off here, because it lets the
+agent revise, and an eval should score the first try.
 """
 
 from __future__ import annotations

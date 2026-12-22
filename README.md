@@ -45,6 +45,23 @@ flowchart LR
 3. **Shared tool.** When the agent calls `metric_lookup`, the session waits while our platform checks sharing again, runs the code, and sends the answer back. More in [docs/custom-tools.md](docs/custom-tools.md).
 4. **Log.** Every event is saved, so you can see what the agent did step by step.
 5. **Evals.** Fixed inputs with known right answers, graded by code.
+6. **Outcome (optional).** An agent's file can include a rubric. Managed Agents' built-in grader checks the finished work against it and sends the agent back to revise until it passes. See below.
+
+## Evals and Outcomes
+
+They answer different questions, so `metrics-summary` has both.
+
+| | Evals | Outcome |
+|---|---|---|
+| Question | Is this agent good enough to ship? | Is this one summary good enough to send? |
+| When | When someone runs `registry eval` | On every normal run |
+| Checked by | Our code, against known right answers | Managed Agents' grader, a separate model with a rubric |
+| Good for | Exact things: totals, dates, tool calls | Judgment: is it clear to someone who isn't an analyst? |
+| If it fails | The case is marked failed | The agent gets the feedback and revises, up to 3 checks |
+
+The outcome is switched off during evals. Otherwise the agent could fix its mistakes before being scored, and the score would no longer show how good its first try is.
+
+The grader looks at files, not chat replies. That is why the agent saves its summary to `/mnt/session/outputs/summary.md`. Each check costs tokens, and it counts toward the run's budget cap.
 
 ## Try it offline (free, no key)
 
@@ -63,7 +80,7 @@ python -m registry eval product/experiment-readout
 python -m registry serve          # dashboard at http://127.0.0.1:8000
 ```
 
-Offline, the agents' answers come from a few simple rules, not from Claude. Everything else is real: policy, budgets, the shared tool, the log and the graders.
+Offline, the agents' answers come from a few simple rules, not from Claude. The outcome grader is a stand-in too, and always passes. Everything else is real: policy, budgets, the shared tool, the log and the eval graders.
 
 ## Run it on Managed Agents
 
@@ -72,6 +89,7 @@ unset REGISTRY_BACKEND
 ant auth login                    # or: export ANTHROPIC_API_KEY=...
 python -m registry apply
 python -m registry run product/experiment-readout --prompt-file examples/experiment-results.txt
+python -m registry run data/metrics-summary --prompt-file examples/weekly-metrics.csv   # with the grader
 ```
 
 Then use the same commands as above. Each run is capped at $0.50, and evals draw on their own monthly pool (`eval_monthly_budget_usd`), not a team's budget. Offline and live runs go to separate databases (`registry-<backend>.db`), and the dashboard shows them together.

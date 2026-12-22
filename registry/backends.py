@@ -14,6 +14,8 @@ import time
 import uuid
 from typing import Callable, Protocol
 
+from .spec import Outcome
+
 EventSink = Callable[[dict], None]
 # Runs one custom tool call: (tool name, input) -> (result text, is_error).
 # registry.tools.ToolExecutor is the platform's implementation.
@@ -29,7 +31,7 @@ class Backend(Protocol):
     def start_session(self, agent_id: str, version: int, environment_id: str, budget_cents: int,
                       title: str, metadata: dict[str, str]) -> str: ...
     def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
-            tools: ToolRunner | None = None) -> str: ...
+            tools: ToolRunner | None = None, outcome: Outcome | None = None) -> str: ...
     def list_events(self, session_id: str) -> list[dict]: ...
     def session_cost(self, session_id: str) -> tuple[int, dict]: ...
 
@@ -37,6 +39,19 @@ class Backend(Protocol):
 def _budget(cents: int) -> dict:
     # Managed Agents takes the cap in minor units (cents) as an integer string.
     return {"type": "limit", "max_list_cost": {"amount": str(cents), "currency": "USD"}}
+
+
+def _first_event(prompt: str, outcome: Outcome | None) -> dict:
+    """What starts the agent: a plain message, or the same task plus a rubric
+    for Managed Agents' built-in grader."""
+    if outcome is None:
+        return {"type": "user.message", "content": [{"type": "text", "text": prompt}]}
+    return {
+        "type": "user.define_outcome",
+        "description": prompt,
+        "rubric": {"type": "text", "content": outcome.rubric},
+        "max_iterations": outcome.max_iterations,
+    }
 
 
 class ManagedAgentsBackend:
@@ -82,7 +97,7 @@ class ManagedAgentsBackend:
         return session.id
 
     def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
-            tools: ToolRunner | None = None) -> str:
+            tools: ToolRunner | None = None, outcome: Outcome | None = None) -> str:
         sessions = self.client.beta.sessions
         deadline = time.monotonic() + max_seconds
         interrupted = False
@@ -91,7 +106,7 @@ class ManagedAgentsBackend:
         with sessions.events.stream(session_id=session_id) as stream:
             sessions.events.send(
                 session_id=session_id,
-                events=[{"type": "user.message", "content": [{"type": "text", "text": prompt}]}],
+                events=[_first_event(prompt, outcome)],
             )
             for event in stream:
                 data = event.model_dump(mode="json", exclude_none=True)
@@ -217,7 +232,7 @@ class FakeBackend:
         return session_id
 
     def run(self, session_id: str, prompt: str, on_event: EventSink, max_seconds: int,
-            tools: ToolRunner | None = None) -> str:
+            tools: ToolRunner | None = None, outcome: Outcome | None = None) -> str:
         s = self.sessions[session_id]
         cap = int(s["budget"]["max_list_cost"]["amount"])
         cost = min(self.FAKE_RUN_COST_CENTS, cap)
@@ -234,7 +249,8 @@ class FakeBackend:
             on_event(e)
             return e
 
-        ev("user.message", content=[{"type": "text", "text": prompt[:200]}])
+        first = _first_event(prompt[:200], outcome)
+        ev(first.pop("type"), **first)
         ev("session.status_running")
         ev("span.model_request_start")
         tool = ev("agent.tool_use", name="bash", input={"command": "wc -l input.txt"},
@@ -269,6 +285,11 @@ class FakeBackend:
 
         if stop == "end_turn":
             ev("agent.message", content=[{"type": "text", "text": reply}])
+            if outcome is not None:
+                # The real grader is a model. This one passes everything.
+                start = ev("span.outcome_evaluation_start", iteration=0)
+                ev("span.outcome_evaluation_end", outcome_evaluation_start_id=start["id"], iteration=0,
+                   result="satisfied", explanation="[fake grader] Always passes; nothing was graded.")
         s["cost"] = cost
         ev("session.usage", list_cost={"amount": str(cost), "currency": "USD"})
         ev("session.status_idle", stop_reason={"type": stop})

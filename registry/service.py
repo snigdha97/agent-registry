@@ -235,7 +235,10 @@ class Platform:
         session_id = run["session_id"]
         self.store.update_run(run_id, status="running")
         tools = self.tool_executor(run)
+        # Evals score the agent's first try, so they run without the grader loop.
+        outcome = None if run["purpose"] == "eval" else self._spec(run).outcome
         texts: list[str] = []
+        rejected: list[str] = []  # the last draft the grader sent back
         started = time.monotonic()
         first_action: list[int] = []
 
@@ -246,6 +249,10 @@ class Platform:
                 first_action.append(int((time.monotonic() - started) * 1000))
             if etype == "agent.message":
                 texts.extend(b.get("text", "") for b in event.get("content", []) if b.get("type") == "text")
+            if etype == "span.outcome_evaluation_end" and event.get("result") == "needs_revision":
+                # A new draft follows; keep this one only in case it never arrives.
+                rejected[:] = texts
+                texts.clear()
             if (etype in ("agent.tool_use", "agent.mcp_tool_use", "agent.custom_tool_use")
                     and event.get("evaluated_permission") in ("deny", "ask")):
                 self.store.log_decision(
@@ -256,7 +263,7 @@ class Platform:
         try:
             stop_reason = self.backend.run(
                 session_id, run["prompt"], on_event, max_seconds=self.policy.limits.max_run_minutes * 60,
-                tools=tools,
+                tools=tools, outcome=outcome,
             )
             # Backfill anything the stream missed (dropped connection etc.);
             # the store de-duplicates by event id.
@@ -267,7 +274,7 @@ class Platform:
                 "completed" if stop_reason == "end_turn" else "failed")
             self.store.update_run(
                 run_id, status=status, stop_reason=stop_reason, cost_cents=cost,
-                output="\n".join(texts).strip() or None, finished_at=now_iso(),
+                output="\n".join(texts or rejected).strip() or None, finished_at=now_iso(),
                 **self._run_metrics(run_id, started, first_action),
             )
         except Exception as exc:
@@ -303,10 +310,13 @@ class Platform:
                 self.store.log_decision("tool_blocked", run["team"], run["agent"], run["id"],
                                         tool=call.name, reason=call.output)
 
+    def _spec(self, run: dict) -> AgentSpec:
+        agent = self.store.get_agent(run["team"], run["agent"])
+        return AgentSpec.model_validate_json(agent["spec_json"])
+
     def tool_executor(self, run: dict) -> ToolExecutor | None:
         """The custom tools this run's agent may call, bound to its team and run."""
-        agent = self.store.get_agent(run["team"], run["agent"])
-        spec = AgentSpec.model_validate_json(agent["spec_json"])
+        spec = self._spec(run)
         if not spec.custom_tools:
             return None
         specs = [t for t in (self.catalog.get(ref) for ref in spec.custom_tools) if t is not None]

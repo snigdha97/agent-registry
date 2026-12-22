@@ -72,7 +72,7 @@ def test_every_run_leaves_a_complete_log(platform, agent):
     run = launch(platform, agent)
     events = platform.store.list_events(run["id"])
     types = {e["type"] for e in events}
-    assert {"user.message", "span.model_request_end", "session.status_idle"} <= types
+    assert {"user.define_outcome", "span.model_request_end", "session.status_idle"} <= types
     assert len({e["id"] for e in events}) == len(events)  # no duplicates
     for field in ("input_tokens", "output_tokens", "cost_cents", "duration_ms", "cost_source"):
         assert run[field] is not None

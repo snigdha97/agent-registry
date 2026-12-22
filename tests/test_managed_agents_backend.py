@@ -99,7 +99,7 @@ def test_run_sends_budget_denies_asks_and_records_cost(real_platform, server, sa
     assert sessions_create["budget"] == {"type": "limit", "max_list_cost": {"amount": "50", "currency": "USD"}}
 
     sent = [b["events"][0] for m, p, b in server.requests if p == "/v1/sessions/sesn_1/events" and m == "POST"]
-    assert sent[0]["type"] == "user.message"
+    assert sent[0]["type"] == "user.define_outcome"  # this agent has a rubric
     assert sent[1] == {
         "type": "user.tool_confirmation", "tool_use_id": "sevt_2", "result": "deny",
         "deny_message": "This platform runs agents unattended; this call needs human approval.",

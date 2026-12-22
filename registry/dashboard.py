@@ -238,7 +238,7 @@ padding:7px 10px;border-bottom:1px solid var(--line);background:var(--card)}
 .tl{border:1px solid var(--line);border-radius:10px}
 .tl .k{font-weight:500} .tl pre{margin:0;white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace}
 .k-tool .k{color:var(--sh)} .k-tool-error .k,.k-error .k{color:var(--bad)} .k-message .k{color:var(--ma)}
-.k-stop .k{color:var(--ok)} .k-model .k{color:var(--muted)}
+.k-grader .k{color:var(--warn)} .k-stop .k{color:var(--ok)} .k-model .k{color:var(--muted)}
 .note{font-size:12px;color:var(--muted);margin-top:8px}
 dl.meta{display:grid;grid-template-columns:160px 1fr;gap:4px 12px;margin:0} dl.meta dt{color:var(--muted)}
 .pass{color:var(--ok);font-weight:600} .fail{color:var(--bad);font-weight:600}
@@ -409,6 +409,9 @@ def run_page(sources: RunSources, run_id: str) -> str | None:
                        if url else "")),
         ("Started", f"{e(run['created_at'])} · logged in <code>{e(run['source'])}</code>"),
     ]
+    if verdicts := runlog.grader_verdicts(events):
+        meta.append(("Grader", e(", then ".join(f"draft {v['draft']}: {v['result'].replace('_', ' ')}" for v in verdicts))
+                     + " <span class=tag>Managed Agents only</span>"))
     if run["error"]:
         meta.append(("Error", f"<span class=fail>{e(run['error'])}</span>"))
     meta_html = "".join(f"<dt>{k}</dt><dd style='margin:0'>{v}</dd>" for k, v in meta)
