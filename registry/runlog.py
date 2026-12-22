@@ -1,8 +1,7 @@
 """Turn a run's raw event log into something a person can read.
 
-Works on the event shapes every backend emits (Managed Agents, the
-self-hosted loop and the offline fake all use the same `agent.*`, `span.*`
-and `session.*` events), so the summary and timeline look the same whichever
+Works on the event shapes every backend emits (Managed Agents and the offline
+fake use the same `agent.*`, `span.*` and `session.*` events), so the summary and timeline look the same whichever
 runtime ran the agent.
 """
 

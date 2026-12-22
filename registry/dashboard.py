@@ -9,8 +9,9 @@ are labelled as such.
 Data can come from more than one database: the platform's own, plus any
 listed in REGISTRY_DASHBOARD_DBS (comma-separated globs, default
 `registry-*.db,.compare/*.db`). Each backend keeps its own database, so this
-is how runs from Managed Agents, the self-hosted loop and any future runtime
-end up side by side on one page.
+is how runs from Managed Agents and any future runtime end up side by side on
+one page. Runs logged by the self-hosted loop, which this repo used to have,
+still show up from their old databases.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ RUNTIMES = {
         "trace": "Console session viewer (link on each run)",
     },
     "self-hosted": {
-        "label": "Self-hosted loop (Messages API + local sandbox)",
+        "label": "Self-hosted loop (removed; old runs only)",
         "cost": "computed by the registry from tokens x list price",
         "budget": "enforced by the registry's own loop",
         "trace": "events.jsonl next to the session's workspace",
@@ -475,7 +476,7 @@ def refusals_page(sources: RunSources, kind: str = "") -> str:
 
 # -- evals -----------------------------------------------------------------------
 
-KNOWN_RUNTIMES = ["managed-agents", "self-hosted"]
+KNOWN_RUNTIMES = ["managed-agents"]
 
 SUITE_NOTES = {
     "platform/guarantees": "What the registry promises around every agent: policy rejections, team budgets, the "

@@ -2,7 +2,7 @@
 
 A small sample of an **internal agent platform**: one central service where any team can register an agent and run it, without building its own infrastructure. A platform team owns the rules, the budgets and the logs. Agents run on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview), so nobody has to host an agent loop or a sandbox.
 
-It shows three things a platform team usually has to answer for, and then compares running the same agents on Managed Agents against a self-hosted runtime ([docs/managed-vs-self-hosted.md](docs/managed-vs-self-hosted.md)).
+It shows three things a platform team usually has to answer for:
 
 | Concern | How the sample handles it |
 |---|---|
@@ -58,7 +58,7 @@ flowchart LR
 
 ## Logs, evals and the dashboard
 
-`python -m registry serve` opens a dashboard at http://127.0.0.1:8000. Every page works the same for any runtime, so Managed Agents, the self-hosted loop (and any backend added later) can be compared on the same agents and cases.
+`python -m registry serve` opens a dashboard at http://127.0.0.1:8000. Every page works the same for any runtime, so another agent platform added later can be compared on the same agents and cases.
 
 | Page | What it shows |
 |---|---|
@@ -67,7 +67,7 @@ flowchart LR
 | **Evals** | Latest eval score per runtime, pass rate per tag, which cases each runtime gets right, history |
 | **Refusals** | Specs rejected by policy, runs refused for budget, tool calls denied or blocked |
 
-Time, tokens and tool calls are measured by the registry from each run's events, the same way for every runtime. Cost is not: Managed Agents reports its own session cost, the self-hosted loop computes it from tokens, and the dashboard labels which is which.
+Time, tokens and tool calls are measured by the registry from each run's events, the same way for every runtime. Cost is not: it comes from the runtime itself, and the dashboard labels its source.
 
 Each backend keeps its own database (`registry-<backend>.db`). The dashboard reads all of them (`REGISTRY_DASHBOARD_DBS`, default `registry-*.db,.compare/*.db`), so runs and evals from every runtime appear together.
 
@@ -105,7 +105,6 @@ agents/sre/log-triage.yaml         incident log triage (Claude Opus 5.5)
 agents/growth/weekly-metrics.yaml  metrics CSV summary (Claude Sonnet 5.5)
 tools/<team>/                      shared custom tools: definition (.yaml) + handler (.py), by owning team
 examples/                          sample inputs, specs that fail policy, custom_tools_quickstart.py
-docs/managed-vs-self-hosted.md     comparison of the two runtimes
 docs/custom-tools.md               how custom tools work and how teams share them
 evals/<team>/<agent>/              eval suites: README + cases (input + expected result)
 registry/
@@ -113,9 +112,7 @@ registry/
   policy.py                 validation + Managed Agents payload translation
   service.py                register, budgets, launch/execute runs
   backends.py               ManagedAgentsBackend (real SDK) and FakeBackend (offline)
-  selfhosted.py             SelfHostedBackend: own agent loop + local sandbox
   tools.py                  shared custom tool catalog, sharing rules, ToolExecutor
-  compare.py                run the same agents on several backends
   runlog.py                 run summaries and timelines from the event log
   evals.py                  eval suites, graders, runner
   dashboard.py              HTML dashboard pages
@@ -190,21 +187,11 @@ python -m registry apply
 python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
 ```
 
-When credentials are available (an `ant auth login` profile, or `ANTHROPIC_API_KEY`), Managed Agents is used by default; choose one with `REGISTRY_BACKEND=managed-agents|self-hosted|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
+When credentials are available (an `ant auth login` profile, or `ANTHROPIC_API_KEY`), Managed Agents is used by default; choose one with `REGISTRY_BACKEND=managed-agents|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
 
 The first run creates one shared environment (`agent-platform-shared`, `limited` networking) and reuses it after that. Each session prints in the Console under **Managed Agents > Sessions**, tagged with the team, agent and run id in its metadata.
 
 Cost notes: Managed Agents is in beta, bills session runtime on top of tokens, and keeps session history until it is deleted. The sample agent's cap is $0.50 per run.
-
-## Managed Agents vs self-hosted
-
-`REGISTRY_BACKEND=self-hosted` runs the same specs with our own agent loop on the Messages API and a per-session local sandbox (`REGISTRY_SANDBOX=docker` for `docker run --network none`). To run every sample agent on both runtimes and get a side-by-side table (at most $5.20 in total; pass one agent and `--prompt-file` to run just that one):
-
-```bash
-python -m registry compare --all --out comparison.md
-```
-
-See [docs/managed-vs-self-hosted.md](docs/managed-vs-self-hosted.md) for what each side owns, cost, latency and control.
 
 ## HTTP API
 

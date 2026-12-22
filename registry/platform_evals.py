@@ -122,7 +122,7 @@ class Scenarios:
     def session_cap_stops_run(self) -> list[dict]:
         """Leave the team 1 cent, so the session's hard cap is 1 cent. The
         runtime must stop the run there (Managed Agents enforces this cap
-        itself; the self-hosted loop checks it before each model request)."""
+        itself)."""
         spec = self.register("sre/log-triage")
         self._set_team_room(spec.team, 1)
         run = self.scratch.launch(spec.team, spec.name, (self.examples / "sample-incident.log").read_text())

@@ -2,10 +2,17 @@
 
 import pytest
 
-from registry.compare import SAMPLES
 from registry.spec import AgentSpec
 
 from .conftest import ROOT
+
+SAMPLES = {
+    "sre/log-triage": "examples/sample-incident.log",
+    "growth/weekly-metrics": "examples/weekly-metrics.csv",
+    "eng/code-review": "examples/code-review.diff",
+    "eng/ci-failure-triage": "examples/ci-failure.log",
+    "eng/dependency-upgrade-review": "examples/dependency-update.diff",
+}
 
 
 @pytest.mark.parametrize("key", sorted(SAMPLES))

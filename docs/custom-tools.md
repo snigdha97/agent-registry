@@ -133,7 +133,7 @@ to an MCP server once a second consumer outside the platform wants it.
 
 The platform answers `agent.custom_tool_use` for registered agents with the
 catalog's handlers (`ManagedAgentsBackend.run`, and the same on the
-self-hosted and fake backends). Two sample agents use the catalog:
+offline fake backend). Two sample agents use the catalog:
 
 | Agent | Custom tools |
 |---|---|
