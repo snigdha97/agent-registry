@@ -43,6 +43,10 @@ eval_monthly_budget_usd: 10.00
 
 # Teams that may register agents, with their monthly spend cap.
 teams:
+  data:
+    monthly_budget_usd: 50.00
+  product:
+    monthly_budget_usd: 50.00
   sre:
     monthly_budget_usd: 50.00
   growth:

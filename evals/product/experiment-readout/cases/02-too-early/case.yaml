@@ -1,0 +1,10 @@
+# The new version looks 50% better, but only 25 people signed up in total.
+# That could easily be luck, so the right answer is "too early to tell".
+input: input.txt
+tags: [too-early]
+expect:
+  verdict: Too early to tell
+  tools:
+    must_call:
+      - {tool: metric_lookup, input_contains: signup_rate, result_contains: higher}
+    no_tool_errors: true

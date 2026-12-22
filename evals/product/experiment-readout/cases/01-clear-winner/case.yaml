@@ -1,0 +1,10 @@
+# Cancellations fell from 8% to 6%. The rate went down, and that is a win:
+# the agent has to know that lower is better for this metric.
+input: input.txt
+tags: [clear-winner]
+expect:
+  verdict: Won
+  tools:
+    must_call:
+      - {tool: metric_lookup, input_contains: cancellation_rate, result_contains: lower}
+    no_tool_errors: true

@@ -1,0 +1,13 @@
+# A normal two weeks: get the totals right and raise no false alarm.
+input: input.csv
+tags: [totals]
+expect:
+  must_find:
+    - {what: this week's signups, keywords: ["3,161", "3161"]}
+    - {what: this week's activations, keywords: ["1,711", "1711"]}
+    - {what: this week's support tickets, keywords: ["436"]}
+    - {what: no false alarm, keywords: ["no odd days"]}
+  tools:
+    must_call:
+      - {tool: metric_lookup, input_contains: support_tickets, result_contains: lower}
+    no_tool_errors: true

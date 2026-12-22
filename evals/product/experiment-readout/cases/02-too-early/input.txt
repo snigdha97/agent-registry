@@ -1,0 +1,6 @@
+Metric: signup_rate
+What changed: The new version has a shorter signup form.
+
+version,people,signed_up
+control,120,10
+new,120,15

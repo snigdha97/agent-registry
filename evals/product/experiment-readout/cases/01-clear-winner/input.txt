@@ -1,0 +1,6 @@
+Metric: cancellation_rate
+What changed: The new version shows a monthly summary of what the customer got from the product.
+
+version,people,cancelled
+control,5000,400
+new,5000,300

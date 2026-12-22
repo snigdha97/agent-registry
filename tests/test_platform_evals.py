@@ -48,7 +48,7 @@ def test_tool_checks_in_agent_suites(platform):
     names = {c["name"]: c["passed"] for c in r["checks"]}
     assert names["calls ci_test_history with 'test_invoice_due_date_end_of_month'"]
     assert names["service_owner_lookup result contains '#billing-eng'"]
-    assert names["no tool errors"] and names["every custom tool call got a result"]
+    assert names["no shared tool errors"] and names["every custom tool call got a result"]
 
     log_suite = evals.Suite.load("sre/log-triage", ROOT / "evals")
     eval_id = evals.run_suite(platform, log_suite, agents_dir=ROOT / "agents")

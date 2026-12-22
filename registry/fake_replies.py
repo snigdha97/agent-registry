@@ -8,7 +8,9 @@ end to end for free. Every reply starts with "[fake backend]".
 
 from __future__ import annotations
 
+import json
 import re
+from math import erfc, sqrt
 from typing import Callable
 
 FOOTER = "Run `ant auth login` (or set ANTHROPIC_API_KEY) for a real run."
@@ -129,6 +131,43 @@ def weekly_metrics(prompt: str) -> str:
     return "\n".join(out)
 
 
+def metrics_summary(prompt: str, tool_results: list[dict]) -> str:
+    lookup = {r["metric"]: r for r in tool_results if r.get("found")}
+    lines = [ln.split(",") for ln in prompt.strip().splitlines() if "," in ln]
+    header, rows = lines[0], lines[1:]
+    if header[0] != "date" or len(rows) < 14:
+        return "Metrics summary\nNeed a CSV with a date column and at least 14 days."
+    out, odd = ["Metrics summary (latest 7 days vs the 7 before)"], []
+    for i, metric in enumerate(header[1:], 1):
+        values = [int(r[i]) for r in rows]
+        latest, prior = sum(values[-7:]), sum(values[-14:-7])
+        info = lookup.get(metric, {})
+        up_is_good = info.get("better") != "lower"
+        judged = "better" if (latest > prior) == up_is_good else "worse"
+        out.append(f"- {metric}: {latest:,} vs {prior:,} ({(latest - prior) / prior * 100:+.1f}%, {judged})")
+        average = sum(values) / len(values)
+        odd += [f"- Odd day: {metric} was {v} on {r[0]} (average {average:.0f}). Owner: {info.get('owner', 'unknown')}"
+                for r, v in zip(rows, values) if abs(v - average) > 0.3 * average]
+    return "\n".join(out + (odd or ["No odd days"]))
+
+
+def experiment_readout(prompt: str, tool_results: list[dict]) -> str:
+    rows = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^(control|new),(\d+),(\d+)$", prompt, re.MULTILINE)}
+    if len(rows) < 2:
+        return "Experiment readout\nNeed a control row and a new row."
+    (n1, x1), (n2, x2) = rows["control"], rows["new"]
+    pooled = (x1 + x2) / (n1 + n2)
+    z = (x2 / n2 - x1 / n1) / sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2))
+    p_value = erfc(abs(z) / sqrt(2))
+    lower_is_better = any(r.get("better") == "lower" for r in tool_results)
+    if p_value >= 0.05:
+        verdict = "Too early to tell"
+    else:
+        verdict = "Won" if (z < 0) == lower_is_better else "Lost"
+    return (f"Experiment readout\nControl {x1 / n1:.1%}, new {x2 / n2:.1%}, p-value {p_value:.4f}\n"
+            f"Verdict: {verdict}")
+
+
 REPLIES: dict[str, Callable[[str], str]] = {
     "log-triage": log_triage,
     "weekly-metrics": weekly_metrics,
@@ -138,11 +177,23 @@ REPLIES: dict[str, Callable[[str], str]] = {
 }
 
 
+# These two use what the shared tool returned, like the real agents do.
+REPLIES_USING_TOOLS: dict[str, Callable[[str, list[dict]], str]] = {
+    "metrics-summary": metrics_summary,
+    "experiment-readout": experiment_readout,
+}
+
+
 def fake_tool_calls(agent_name: str | None, prompt: str, specs: dict) -> list[tuple[str, dict]]:
     """Which custom tools the fake "agent" calls, with inputs taken from the
     prompt where a rule fits, else the tool's example_input. Real handlers
     then run on these inputs, so the tool results shown offline are real."""
     calls: list[tuple[str, dict]] = []
+    if "metric_lookup" in specs:
+        named = re.search(r"^Metric: (\w+)", prompt, re.MULTILINE)
+        header = re.search(r"^date,(.+)$", prompt, re.MULTILINE)
+        metrics = [named[1]] if named else header[1].split(",") if header else []
+        calls += [("metric_lookup", {"metric": m.strip()}) for m in metrics]
     failed = re.findall(r"FAILED (\S+?)(?:\s|$)", prompt)
     if "ci_test_history" in specs and failed:
         calls.append(("ci_test_history", {"tests": sorted(set(failed))}))
@@ -169,6 +220,9 @@ def upstream_still_failing(prompt: str) -> bool:
     return bool(alerts) and "alert fired" in alerts[-1]
 
 
-def fake_reply(agent_name: str | None, prompt: str) -> str:
-    body = REPLIES.get(agent_name or "", log_triage)(prompt)
+def fake_reply(agent_name: str | None, prompt: str, tool_outputs: list[str]) -> str:
+    if agent_name in REPLIES_USING_TOOLS:
+        body = REPLIES_USING_TOOLS[agent_name](prompt, [json.loads(o) for o in tool_outputs])
+    else:
+        body = REPLIES.get(agent_name or "", log_triage)(prompt)
     return f"[fake backend] {body}\n{FOOTER}"

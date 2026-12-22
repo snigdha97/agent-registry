@@ -226,7 +226,6 @@ class FakeBackend:
         from .fake_replies import fake_reply, fake_tool_calls
 
         agent_name = s["metadata"].get("agent")
-        reply = fake_reply(agent_name, prompt)
 
         def ev(etype: str, **fields) -> dict:
             e = {"id": f"sevt_{uuid.uuid4().hex[:12]}", "type": etype,
@@ -249,17 +248,20 @@ class FakeBackend:
         # Custom tools: the same round trip as the real API. The agent asks,
         # the session goes idle with requires_action, the platform runs the
         # real handler and answers, and the session resumes.
-        tool_notes = []
+        tool_notes, tool_outputs = [], []
         if tools is not None and stop == "end_turn":
             for name, tool_input in fake_tool_calls(agent_name, prompt, getattr(tools, "specs", {})):
                 use = ev("agent.custom_tool_use", name=name, input=tool_input, evaluated_permission="allow")
                 ev("session.status_idle", stop_reason={"type": "requires_action", "event_ids": [use["id"]]})
                 output, is_error = tools(name, tool_input)
+                if not is_error:
+                    tool_outputs.append(output)
                 ev("user.custom_tool_result", custom_tool_use_id=use["id"], is_error=is_error,
                    content=[{"type": "text", "text": output}])
                 ev("session.status_running")
                 tool_notes.append(f"- {name}({json.dumps(tool_input)}) -> "
                                   + ("ERROR " if is_error else "") + " ".join(output.split())[:300])
+        reply = fake_reply(agent_name, prompt, tool_outputs)
         if tool_notes:
             body, _, footer = reply.rpartition("\n")
             reply = (body + "\nCustom tool calls (real handlers, run by the platform):\n"
