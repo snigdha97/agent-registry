@@ -1,240 +1,128 @@
 # Agent Registry
 
-A small sample of an **internal agent platform**: one central service where any team can register an agent and run it, without building its own infrastructure. A platform team owns the rules, the budgets and the logs. Agents run on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview), so nobody has to host an agent loop or a sandbox.
+A small sample of an **internal agent platform** on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview). Teams describe an agent in one file. The platform checks it, runs it within a budget, logs what it did, and evaluates it.
 
-It shows three things a platform team usually has to answer for:
+**The story in one line:** the Data team publishes a tool once, and another team's agent can use it safely.
 
-| Concern | How the sample handles it |
-|---|---|
-| **Self-serve onboarding** | A team writes one YAML file (model, system prompt, tools, MCP servers, per-run budget) and submits it. No SDK code. |
-| **Central control** | Every spec is checked against `config/policy.yaml` (allowed models, tools, MCP hosts, limits) before anything is created on Managed Agents. Rejections list every problem at once. |
-| **Shared custom tools** | One team publishes a tool once (`tools/<team>/<name>.yaml` + a Python handler); other teams' agents list it in `custom_tools`. Sharing rules are checked at register time and on every call. See [docs/custom-tools.md](docs/custom-tools.md). |
-| **Cost and visibility** | Each team has a monthly cap. Every run gets a hard Managed Agents session budget sized to fit what is left, and every session event is logged against the run. |
+| Team | Agent | What it does | Shared tool | Evals |
+|---|---|---|---|---|
+| Data | [`metrics-summary`](agents/data/metrics-summary.yaml) | Says what changed this week | `metric_lookup` (Data owns it) | gets the totals right; spots the odd day |
+| Product | [`experiment-readout`](agents/product/experiment-readout.yaml) | Says whether an A/B test won, lost, or it is too early to tell | `metric_lookup` (borrowed from Data) | calls a clear winner; says "too early" when there is too little data |
 
-## Architecture
+[`metric_lookup`](tools/data/metric_lookup.yaml) returns what a metric means, whether higher or lower is better, and who owns it. That matters: a higher signup rate is good, a higher cancellation rate is bad. Both agents also use the ordinary built-in tools (`bash`, `read`, `write`).
 
-New to Managed Agents or this repo? Start with the learning guide: [docs/guide/index.html](docs/guide/index.html) (open it in a browser). It explains each feature with diagrams and links to the code.
+New to this? Open the learning guide, [docs/guide/index.html](docs/guide/index.html), in a browser. It explains each part with diagrams and links to the code.
+
+## How it fits together
 
 ```mermaid
 flowchart LR
     subgraph Teams
         Y[agents/team/name.yaml]
-        C[CLI or HTTP client]
+        T[tools/data/metric_lookup]
     end
     subgraph Platform["Agent Registry (this repo)"]
-        API[HTTP API + dashboard]
         POL[Policy check]
-        BUD[Budget check and reserve]
-        LOG[(SQLite: agents, runs, run_events)]
+        BUD[Budget check]
+        TOOL[Runs shared tools]
+        LOG[(Run log)]
+        EV[Evals]
     end
     subgraph Anthropic["Claude Managed Agents"]
-        AG[Agents, versioned]
-        ENV[Shared environment]
-        S[Sessions with budget cap]
+        AG[Agent, versioned]
+        S[Session with a budget cap]
     end
-    Y --> API
-    C --> API
-    API --> POL -->|create / update| AG
-    API --> BUD -->|sessions.create budget| S
-    S -->|event stream| LOG
+    Y --> POL -->|create or update| AG
+    BUD -->|start| S
     AG -.-> S
-    ENV -.-> S
+    S -->|calls metric_lookup| TOOL -->|answer| S
+    T --> TOOL
+    S -->|events| LOG --> EV
 ```
 
-**Register** (`POST /agents` or `registry apply`)
+1. **Register.** The agent's file is checked against [`config/policy.yaml`](config/policy.yaml): allowed models, tools, budgets, and whether the shared tool is really shared with that team. A bad file is rejected with every problem listed, and nothing reaches Managed Agents.
+2. **Run.** The session's cap is the smallest of the agent's own cap, the platform maximum, and what the team has left this month. Managed Agents stops the session at the cap.
+3. **Shared tool.** When the agent calls `metric_lookup`, the session waits while our platform checks sharing again, runs the code, and sends the answer back. More in [docs/custom-tools.md](docs/custom-tools.md).
+4. **Log.** Every event is saved, so you can see what the agent did step by step.
+5. **Evals.** Fixed inputs with known right answers, graded by code.
 
-1. Parse the YAML into an `AgentSpec` (shape check).
-2. Run `policy.validate` (platform rules). Any violation returns 422 and nothing reaches Anthropic.
-3. Translate the spec into a Managed Agents agent payload (`policy.to_agent_payload`). The platform adds its own defaults: every built-in tool not requested is explicitly turned off (including web tools), built-in tools use the `auto` permission policy, and MCP toolsets stay on `always_ask`.
-4. Create the agent once, or update it in place when the spec changes. Managed Agents versions the agent, so runs already in flight stay pinned to the version they started on. An unchanged spec is a no-op.
-
-**Run** (`POST /agents/{team}/{name}/runs` or `registry run`)
-
-1. Look up the team's spend this month. Finished runs count their reported cost, and runs still in flight count their full cap as a reservation, so parallel launches can't overshoot.
-2. Session cap = min(the agent's `run_budget_usd`, the platform max, the team's remaining budget). If nothing is left, return 402.
-3. Create a session on the shared environment, pinned to the agent version, with `budget.max_list_cost` set to the cap. Managed Agents enforces this cap itself, before every model request, so a runaway agent pauses with `budget_reached` instead of overspending.
-4. Stream events into the run log. Tool calls the server flags as needing approval are denied, because runs are unattended. After the stream ends, events are backfilled from the list endpoint (de-duplicated by id) in case the stream dropped.
-5. Record the session's reported `usage.list_cost` as the run's cost.
-
-## Logs, evals and the dashboard
-
-`python -m registry serve` opens a dashboard at http://127.0.0.1:8000. Every page works the same for any runtime, so another agent platform added later can be compared on the same agents and cases.
-
-| Page | What it shows |
-|---|---|
-| **Overview** | Runtimes side by side (runs, completion, median time, time to first action, tokens, cost), what each runtime provides itself, recent runs, budgets |
-| **Runs** | Every run, filterable by runtime, team, agent and purpose; each run opens a summary, its tool calls and a readable timeline, plus a Console link for Managed Agents runs |
-| **Evals** | Latest eval score per runtime, pass rate per tag, which cases each runtime gets right, history |
-| **Refusals** | Specs rejected by policy, runs refused for budget, tool calls denied or blocked |
-
-Time, tokens and tool calls are measured by the registry from each run's events, the same way for every runtime. Cost is not: it comes from the runtime itself, and the dashboard labels its source.
-
-Each backend keeps its own database (`registry-<backend>.db`). The dashboard reads all of them (`REGISTRY_DASHBOARD_DBS`, default `registry-*.db,.compare/*.db`), so runs and evals from every runtime appear together.
-
-```bash
-python -m registry show <run_id>                   # one run: summary + timeline
-python -m registry audit                           # what the platform refused
-python -m registry eval eng/code-review --reps 2   # eval suite on the current backend
-python -m registry evals                           # past eval runs
-```
-
-Eval suites, all runnable on any runtime. They test the agents; what the platform itself promises (policy, budgets, sharing, the run log) is covered by `tests/test_platform_guarantees.py`.
-
-| Suite | What it checks |
-|---|---|
-| `eng/code-review` | Finds planted bugs, right verdict, no false alarms (12 cases) |
-| `eng/ci-failure-triage` | Right classification, and calls the shared `ci_test_history` and `service_owner_lookup` tools with the right input (3 cases) |
-| `sre/log-triage` | Right cause and owner, and calls `page_oncall` only while the incident is ongoing, as a dry run (2 cases) |
-
-```bash
-python -m registry eval eng/ci-failure-triage
-```
-
-Agent suites live in `evals/<team>/<agent>/` (see [evals/eng/code-review/README.md](evals/eng/code-review/README.md)). Eval runs draw on `eval_monthly_budget_usd` in `config/policy.yaml`, not on the team's budget.
-
-![Evals page, offline fake backend](docs/screenshots/evals.png)
-
-## Layout
-
-```
-config/policy.yaml          platform rules + team budgets (owned by the platform team)
-agents/eng/*.yaml                  engineering agents: code review, CI failure triage, dependency upgrades
-agents/sre/log-triage.yaml         incident log triage (Claude Opus 5.5)
-agents/growth/weekly-metrics.yaml  metrics CSV summary (Claude Sonnet 5.5)
-tools/<team>/                      shared custom tools: definition (.yaml) + handler (.py), by owning team
-examples/                          sample inputs, specs that fail policy, custom_tools_quickstart.py
-docs/custom-tools.md               how custom tools work and how teams share them
-evals/<team>/<agent>/              eval suites: README + cases (input + expected result)
-registry/
-  spec.py                   AgentSpec and Policy models
-  policy.py                 validation + Managed Agents payload translation
-  service.py                register, budgets, launch/execute runs
-  backends.py               ManagedAgentsBackend (real SDK) and FakeBackend (offline)
-  tools.py                  shared custom tool catalog, sharing rules, ToolExecutor
-  runlog.py                 run summaries and timelines from the event log
-  evals.py                  eval suites, graders, runner
-  dashboard.py              HTML dashboard pages
-  store.py                  SQLite store
-  api.py                    FastAPI app + HTML dashboard
-  cli.py                    `python -m registry ...`
-tests/                      runs fully offline
-```
-
-## Quick start (no API key needed)
+## Try it offline (free, no key)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
+export REGISTRY_BACKEND=fake
 
-python -m registry validate agents/sre/log-triage.yaml examples/rejected-agent.yaml
-python -m registry apply                      # register everything under agents/
-python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
-python -m registry budgets
-python -m registry runs
-python -m registry events <run_id>
+python -m registry apply          # register both agents
+python -m registry run data/metrics-summary --prompt-file examples/weekly-metrics.csv
+python -m registry run product/experiment-readout --prompt-file examples/experiment-results.txt
+
+python -m registry eval data/metrics-summary
+python -m registry eval product/experiment-readout
+
+python -m registry serve          # dashboard at http://127.0.0.1:8000
 ```
 
-With no Claude credentials available, the platform uses `FakeBackend`, which returns the same event shapes as Managed Agents and charges a flat 23 cents per run. Everything except the model's answer is real: policy, budgets, reservations, the run log and the API.
+Offline, the agents' answers come from a few simple rules, not from Claude. Everything else is real: policy, budgets, the shared tool, the log and the graders.
 
-## Sample agents
-
-| Agent | Model | Per-run cap | Input it expects | What it returns |
-|---|---|---|---|---|
-| `eng/code-review` | Claude Opus 5.5, high effort | $1.00 | A unified diff (`examples/code-review.diff`) | Blocking / should-fix / nit findings with file:line and a fix, plus a verdict |
-| `eng/ci-failure-triage` | Claude Sonnet 5.5 | $0.40 | A failed CI log (`examples/ci-failure.log`) | Failing tests, root-cause line, classification (bug, flaky, env, dependency) and the smallest fix |
-| `eng/dependency-upgrade-review` | Claude Sonnet 5.5 | $0.40 | A requirements diff with changelog notes (`examples/dependency-update.diff`) | Per-package bump type and risk, merge order, what to test |
-| `sre/log-triage` | Claude Opus 5.5 | $0.50 | An incident log (`examples/sample-incident.log`) | Impact, likely cause, evidence, next steps |
-| `growth/weekly-metrics` | Claude Sonnet 5.5 | $0.30 | A daily metrics CSV (`examples/weekly-metrics.csv`) | Week-over-week table and anomalies |
-
-Each one does its analysis with tools in the sandbox (saving the input, then grep, awk or a short Python script) rather than by reading it, and each sample input has something planted to find: an SQL injection and a hard-coded key in the diff, a removed CI env var behind two date test failures, two major-version bumps among the dependencies.
+## Run it on Managed Agents
 
 ```bash
-python -m registry run eng/code-review --prompt-file examples/code-review.diff
-python -m registry run eng/ci-failure-triage --prompt-file examples/ci-failure.log
-python -m registry run eng/dependency-upgrade-review --prompt-file examples/dependency-update.diff
-```
-
-Offline, the fake backend answers each agent with a small rule-based analysis of the same input (`registry/fake_replies.py`), so demos show input-specific results. Those answers are clearly marked `[fake backend]`.
-
-In a real setup the engineering agents would be triggered from your code host instead of the CLI: a PR webhook calls `POST /agents/eng/code-review/runs` with the diff, and a CI failure hook does the same for `ci-failure-triage`. Managed Agents can also mount the repository itself into the session (a `github_repository` resource) so the agent can read beyond the diff and run the tests; that is a natural next step for this sample.
-
-## Custom tools shared across teams
-
-Custom tools let an agent call internal systems through code the platform runs, so credentials never enter the sandbox. Here, the team that owns a system publishes the tool once and other teams reuse it:
-
-| Tool | Owner | Usable by | Used by |
-|---|---|---|---|
-| `sre/service_owner_lookup` | SRE | every team | `eng/ci-failure-triage`, `sre/log-triage` |
-| `eng/ci_test_history` | eng | eng, SRE | `eng/ci-failure-triage` |
-| `sre/page_oncall` (side effects, dry run by default) | SRE | SRE only | `sre/log-triage` |
-
-```bash
-python examples/custom_tools_quickstart.py --dry-run   # smallest example: one agent, one tool
-python -m registry tools                               # catalog, sharing, calls per team
-python -m registry tools call sre/service_owner_lookup --as eng --input '{"service": "billing"}'
-python -m registry validate examples/rejected-tool-share.yaml   # eng can't use SRE's paging tool
-```
-
-Details, the event flow, and when to use an MCP server instead: [docs/custom-tools.md](docs/custom-tools.md).
-
-## Running against Claude Managed Agents
-
-```bash
-ant auth login                                # or: export ANTHROPIC_API_KEY=sk-ant-...
+unset REGISTRY_BACKEND
+ant auth login                    # or: export ANTHROPIC_API_KEY=...
 python -m registry apply
-python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
+python -m registry run product/experiment-readout --prompt-file examples/experiment-results.txt
 ```
 
-When credentials are available (an `ant auth login` profile, or `ANTHROPIC_API_KEY`), Managed Agents is used by default; choose one with `REGISTRY_BACKEND=managed-agents|fake`. Each backend gets its own database (`registry-<backend>.db`), so fake IDs never reach the real API.
+Then use the same commands as above. Each run is capped at $0.50, and evals draw on their own monthly pool (`eval_monthly_budget_usd`), not a team's budget. Offline and live runs go to separate databases (`registry-<backend>.db`), and the dashboard shows them together.
 
-The first run creates one shared environment (`agent-platform-shared`, `limited` networking) and reuses it after that. Each session prints in the Console under **Managed Agents > Sessions**, tagged with the team, agent and run id in its metadata.
-
-Cost notes: Managed Agents is in beta, bills session runtime on top of tokens, and keeps session history until it is deleted. The sample agent's cap is $0.50 per run.
-
-## HTTP API
+## Show the sharing rules at work
 
 ```bash
-python -m registry serve                      # http://127.0.0.1:8000, dashboard at /
+python -m registry tools          # the shared tool, who owns it, who uses it
+python -m registry tools call data/metric_lookup --as product --input '{"metric": "cancellation_rate"}'
 ```
 
-| Method | Path | What it does |
-|---|---|---|
-| `POST` | `/agents/validate` | Check a spec (YAML or JSON body) without registering it |
-| `POST` | `/agents` | Register or update an agent (needs `X-Team`) |
-| `GET` | `/agents?team=` | List registered agents |
-| `POST` | `/agents/{team}/{name}/runs` | Start a run, body `{"prompt": "..."}` (needs `X-Team`). Returns 202, 402 when over budget |
-| `GET` | `/runs?team=` | Recent runs |
-| `GET` | `/runs/{id}` | One run, with status, cost, cap and output |
-| `GET` | `/runs/{id}/events` | The run's session event log |
-| `GET` | `/teams`, `/teams/{team}/budget` | Monthly spend, reservations and remaining budget |
+Now remove `product` from `shared_with` in `tools/data/metric_lookup.yaml` and check Product's agent again. It is rejected, because Data no longer shares the tool:
 
 ```bash
-curl -X POST localhost:8000/agents -H 'X-Team: sre' --data-binary @agents/sre/log-triage.yaml
-curl -X POST localhost:8000/agents/sre/log-triage/runs -H 'X-Team: sre' \
-     -H 'content-type: application/json' -d '{"prompt": "ERROR payments timeout at 14:02"}'
+python -m registry validate agents/product/experiment-readout.yaml
 ```
 
-`X-Team` is a stand-in for real identity. In production it would come from SSO or a service identity.
+`examples/rejected-agent.yaml` is a spec that breaks several rules at once.
 
-## Onboarding a new team
+## The dashboard
 
-1. Platform team adds the team to `config/policy.yaml` with a `monthly_budget_usd` (the sample has `sre`, `growth` and `eng`).
-2. The team adds `agents/<team>/<name>.yaml` in a PR. CI runs `python -m registry validate agents/**/*.yaml`.
-3. On merge, CI runs `python -m registry apply`.
+| Page | What it shows |
+|---|---|
+| Overview | Runs, time, tokens and cost, plus team budgets |
+| Runs | Every run, with its tool calls and a step-by-step timeline |
+| Evals | Scores per case, and why a case failed |
+| Refusals | Specs, runs and tool calls the platform said no to |
 
-## Tests
+![Evals page, with offline results](docs/screenshots/evals.png)
 
-```bash
-pytest
+![One run: what the agent did, step by step](docs/screenshots/run-detail.png)
+
+## Where things are
+
+```
+agents/<team>/       one file per agent
+tools/data/          the shared tool: its definition (.yaml) and its code (.py)
+evals/<team>/        the eval cases: an input, and what a good answer must do
+config/policy.yaml   platform rules and team budgets
+examples/            inputs to try, and a spec that breaks the rules
+registry/
+  service.py         start here: register agents, check budgets, run them
+  backends.py        the only file that talks to Managed Agents (plus the offline fake)
+  policy.py          the rules, and turning a spec into a Managed Agents agent
+  tools.py           shared tools: who may use them, and running them
+  evals.py           load cases, grade answers
+  runlog.py, store.py, dashboard.py    the log, the database, the web pages
+  api.py, cli.py     HTTP API and command line
+tests/               run offline with `pytest`
 ```
 
-The suite runs offline. `tests/test_managed_agents_backend.py` drives the real `ManagedAgentsBackend` through the real Anthropic SDK against a scripted HTTP server, so it checks the exact requests sent to Managed Agents (agent payload, session budget, tool denials, event backfill) without a key.
+## Not covered here
 
-## What a production version would add
-
-- Real auth (SSO or workload identity) and per-team API keys, instead of `X-Team`.
-- Postgres instead of SQLite, and a queue/worker instead of in-process background tasks.
-- Vaults for MCP credentials, attached per team at session creation.
-- A human approval path for `always_ask` tools (today they are denied).
-- Alerts at 80% of a team's budget, and Managed Agents webhooks instead of holding a stream open.
-- Exporting the run log to your observability stack (OpenTelemetry).
+This is a sample. A production version would need real sign-in (today a team is just an `X-Team` header), a shared database instead of SQLite, a job queue, budget alerts, and a way for a person to approve risky tool calls (today they are denied).
