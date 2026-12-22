@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS eval_results (
 # Columns added after the first release. Applied with ALTER TABLE so existing
 # databases keep working; a fresh database gets them the same way.
 RUN_COLUMNS = {
-    "runtime": "TEXT",                 # backend that ran it: managed-agents | self-hosted | fake | ...
+    "runtime": "TEXT",                 # backend that ran it: managed-agents | fake | ...
     "purpose": "TEXT DEFAULT 'run'",   # run | eval
     "input_tokens": "INTEGER",         # includes cache reads and writes
     "output_tokens": "INTEGER",

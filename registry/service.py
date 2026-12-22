@@ -77,8 +77,7 @@ def has_claude_credentials() -> bool:
 
 
 def backend_from_env() -> Backend:
-    """REGISTRY_BACKEND=managed-agents|self-hosted|fake. Defaults to Managed
-    Agents when Claude credentials are available (API key or `ant auth
+    """REGISTRY_BACKEND=managed-agents|fake. Defaults to Managed Agents when Claude credentials are available (API key or `ant auth
     login`), otherwise the offline fake."""
     choice = os.environ.get("REGISTRY_BACKEND")
     if choice is None:
@@ -87,10 +86,6 @@ def backend_from_env() -> Backend:
         return FakeBackend()
     if choice == "managed-agents":
         return ManagedAgentsBackend()
-    if choice == "self-hosted":
-        from .selfhosted import SelfHostedBackend
-
-        return SelfHostedBackend()
     raise ValueError(f"unknown REGISTRY_BACKEND '{choice}'")
 
 

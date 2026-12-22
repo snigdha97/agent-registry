@@ -238,22 +238,3 @@ def test_managed_agents_permission_check_decides_which_calls_run(policy, tmp_pat
     denied = platform.store.list_decisions(kind="tool_denied")
     assert sorted(d["detail"]["permission"] for d in denied) == ["ask", "deny"]
     assert run["status"] == "completed"
-
-
-def test_selfhosted_backend_runs_the_same_shared_tools(policy, tmp_path, catalog):
-    from .test_selfhosted_backend import ScriptedMessagesAPI, make_backend, text, tool_use
-
-    api = ScriptedMessagesAPI([
-        ([tool_use(1, "service_owner_lookup", {"service": "payments-gw"})], "tool_use"),
-        ([text("Owner: payments, on call dana.k")], "end_turn"),
-    ])
-    platform = Platform(policy, Store(str(tmp_path / "t.db")), make_backend(api, tmp_path), catalog)
-    platform.register(AgentSpec.from_file(ROOT / "agents/sre/log-triage.yaml"))
-    run = platform.launch("sre", "log-triage", "ERROR payments-gw timeout")
-
-    assert run["status"] == "completed"
-    result = api.requests[1]["messages"][-1]["content"][0]
-    assert result["tool_use_id"] == "toolu_1" and result["is_error"] is False
-    assert '"oncall": "dana.k"' in result["content"]
-    types = [e["type"] for e in platform.store.list_events(run["id"])]
-    assert "agent.custom_tool_use" in types and "user.custom_tool_result" in types
