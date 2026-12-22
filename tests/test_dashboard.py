@@ -60,3 +60,20 @@ def test_dashboard_reads_runs_from_other_runtime_databases(platform, policy, tmp
     assert "rt-self-hosted" in home and "rt-fake" in home
     other_run = other.store.list_runs()[0]["id"]
     assert "Self-hosted loop" in c.get(f"/ui/runs/{other_run}").text
+
+
+def test_old_platform_eval_runs_open_but_are_not_counted(policy, tmp_path):
+    """Databases left by the old platform/guarantees suite: its results still
+    link to their runs, and those runs stay out of the real numbers."""
+    main = Platform(policy, Store(str(tmp_path / "registry-fake.db")), FakeBackend())
+    scratch = Platform(policy, Store(str(tmp_path / "registry-fake.platform-eval.db")), FakeBackend())
+    _seed(scratch)
+    run_id = scratch.store.list_runs()[0]["id"]
+    main.store.create_eval_run("eval_old", "platform/guarantees", "platform", None, "fake", 1, None)
+    main.store.add_eval_result("eval_old", "session-cap-stops-run", 1, run_id, True, [], ["budget"])
+
+    c = TestClient(create_app(main))
+    assert "no longer in the repo" in c.get("/ui/evals").text
+    assert run_id in c.get("/ui/evals/eval_old").text
+    assert c.get(f"/ui/runs/{run_id}").status_code == 200
+    assert run_id not in c.get("/ui/runs").text

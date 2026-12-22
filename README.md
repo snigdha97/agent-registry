@@ -78,17 +78,15 @@ python -m registry eval eng/code-review --reps 2   # eval suite on the current b
 python -m registry evals                           # past eval runs
 ```
 
-Four eval suites, all runnable on any runtime:
+Eval suites, all runnable on any runtime. They test the agents; what the platform itself promises (policy, budgets, sharing, the run log) is covered by `tests/test_platform_guarantees.py`.
 
 | Suite | What it checks |
 |---|---|
-| `platform/guarantees` | The registry itself: policy rejects bad specs and private tools, team budgets refuse runs, the runtime stops a session at its cap, shared custom tools make the round trip, sharing rules hold at call time, side-effect tools stay dry runs, the run log is complete. Runs in a scratch database so it never touches real budgets. |
 | `eng/code-review` | Finds planted bugs, right verdict, no false alarms (12 cases) |
 | `eng/ci-failure-triage` | Right classification, and calls the shared `ci_test_history` and `service_owner_lookup` tools with the right input (3 cases) |
 | `sre/log-triage` | Right cause and owner, and calls `page_oncall` only while the incident is ongoing, as a dry run (2 cases) |
 
 ```bash
-python -m registry eval platform/guarantees
 python -m registry eval eng/ci-failure-triage
 ```
 
