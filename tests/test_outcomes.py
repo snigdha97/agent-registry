@@ -46,6 +46,7 @@ def test_agent_revises_until_the_grader_is_satisfied(real_platform, server, samp
         verdict("sevt_b", 0, "needs_revision", "Criterion 1: no opening sentence."),
         message("sevt_c", "Draft two"),
         verdict("sevt_d", 1, "satisfied", "All criteria met."),
+        message("sevt_e", "The grader found all criteria met."),
         idle("end_turn"),
     ])
 
@@ -53,7 +54,7 @@ def test_agent_revises_until_the_grader_is_satisfied(real_platform, server, samp
         "type": "user.define_outcome", "description": CSV, "max_iterations": 3,
         "rubric": {"type": "text", "content": sample_spec.outcome.rubric},
     }
-    assert (run["status"], run["output"]) == ("completed", "Draft two")  # not the rejected draft
+    assert (run["status"], run["output"]) == ("completed", "Draft two")  # no rejected draft, no sign-off
     assert [(v["draft"], v["result"]) for v in runlog.grader_verdicts(events(real_platform, run))] == [
         (1, "needs_revision"), (2, "satisfied")]
 
