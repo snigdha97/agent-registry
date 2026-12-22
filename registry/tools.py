@@ -12,7 +12,7 @@ Layout of the shared catalog (one folder per owning team):
     tools/<owner>/<tool_name>.yaml   definition + who may use it
     tools/<owner>/<tool_name>.py     `def handle(input: dict, ctx: ToolContext) -> str | dict`
 
-Agents opt in by reference in their spec: `custom_tools: [sre/service_owner_lookup]`.
+Agents opt in by reference in their spec: `custom_tools: [data/metric_lookup]`.
 """
 
 from __future__ import annotations
@@ -47,17 +47,12 @@ class ToolSpec(BaseModel):
     input_schema: dict
     # Teams whose agents may use this tool. "*" means every onboarded team.
     shared_with: list[str] = Field(default_factory=list)
-    # True if a call changes something outside the platform (pages a human,
-    # writes a ticket). Such tools can't be shared with "*" and run in dry-run
-    # mode unless REGISTRY_TOOLS_LIVE=1.
-    side_effects: bool = False
-    # Used by the offline fake backend when it has nothing better to send.
+    # What `registry tools call` sends when no --input is given.
     example_input: dict = Field(default_factory=dict)
     # Managed Agents' own check on every call, before it reaches our handler.
     # "auto": the server reads the call and the session so far, then allows it,
     # denies it as high-risk, or holds it for a person (the launcher denies held
-    # calls, since runs are unattended). It is not a human checkpoint: side
-    # effects still stay dry runs unless REGISTRY_TOOLS_LIVE=1.
+    # calls, since runs are unattended). It is not a human checkpoint.
     permission: Literal["auto", "always_allow", "always_ask"] = "auto"
 
     @property
@@ -82,8 +77,6 @@ class ToolContext:
     caller_team: str
     caller_agent: str
     run_id: str
-    dry_run: bool
-    data_dir: Path
 
 
 Handler = Callable[[dict, ToolContext], Any]
@@ -144,8 +137,6 @@ class ToolCatalog:
             for team in spec.shared_with:
                 if team != "*" and team not in teams:
                     errors.append(f"{ref}: shared_with names unknown team '{team}'")
-            if spec.side_effects and "*" in spec.shared_with:
-                errors.append(f"{ref}: tools with side effects must list the teams they are shared with, not '*'")
             if spec.input_schema.get("type") != "object":
                 errors.append(f"{ref}: input_schema must be a JSON Schema object")
             if len(spec.description.strip()) < 40:
@@ -203,11 +194,10 @@ class ToolExecutor:
     """
 
     def __init__(self, catalog: ToolCatalog, specs: list[ToolSpec], *, team: str, agent: str,
-                 run_id: str, dry_run: bool | None = None):
+                 run_id: str):
         self.catalog = catalog
         self.specs = {s.name: s for s in specs}
         self.team, self.agent, self.run_id = team, agent, run_id
-        self.dry_run = (os.environ.get("REGISTRY_TOOLS_LIVE") != "1") if dry_run is None else dry_run
         self.calls: list[ToolCall] = []
 
     def __call__(self, name: str, tool_input: dict) -> tuple[str, bool]:
@@ -227,9 +217,7 @@ class ToolExecutor:
         problems = check_input(spec.input_schema, tool_input)
         if problems:
             return "Error: invalid input: " + "; ".join(problems), True
-        ctx = ToolContext(tool=spec.ref, caller_team=self.team, caller_agent=self.agent, run_id=self.run_id,
-                          dry_run=self.dry_run and spec.side_effects,
-                          data_dir=self.catalog.root / spec.owner / "data")
+        ctx = ToolContext(tool=spec.ref, caller_team=self.team, caller_agent=self.agent, run_id=self.run_id)
         try:
             result = self.catalog.handler(spec)(tool_input, ctx)
         except Exception as exc:

@@ -45,11 +45,11 @@ def test_payload_disables_everything_not_requested(sample_spec):
     assert toolset["type"] == "agent_toolset_20260401"
     assert toolset["default_config"] == {"enabled": False, "permission_policy": {"type": "auto"}}
     enabled = {c["name"] for c in toolset["configs"] if c["enabled"]}
-    assert enabled == {"bash", "read", "write", "grep"}
+    assert enabled == {"bash", "read", "write"}
     assert {c["name"] for c in toolset["configs"]} == set(ALL_TOOLSET_TOOLS)
-    assert payload["model"] == {"id": "claude-opus-5-5", "effort": "medium"}
-    assert payload["name"] == "sre--log-triage"
-    assert payload["metadata"]["team"] == "sre"
+    assert payload["model"] == {"id": "claude-sonnet-5-5", "effort": "medium"}
+    assert payload["name"] == "data--metrics-summary"
+    assert payload["metadata"]["team"] == "data"
 
 
 def test_mcp_toolsets_always_ask(sample_spec):

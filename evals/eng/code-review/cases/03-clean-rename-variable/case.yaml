@@ -1,9 +1,0 @@
-id: 03-clean-rename-variable
-source: synthesized
-input: input.diff
-tags:
-- clean
-expect:
-  verdict:
-  - Approve
-  - Approve with changes

@@ -123,7 +123,7 @@ def create_app(platform: Platform | None = None, extra_dbs: list[str] | None = N
         usage = platform.tool_usage()
         return [
             {"ref": t.ref, "name": t.name, "owner": t.owner, "shared_with": t.shared_with,
-             "side_effects": t.side_effects, "description": t.description.strip(),
+             "description": t.description.strip(),
              "input_schema": t.input_schema, "calls_this_month": usage.get(t.name, {})}
             for t in sorted(platform.catalog.specs.values(), key=lambda t: t.ref)
             if team is None or t.usable_by(team)

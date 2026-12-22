@@ -1,18 +1,18 @@
 """Command line for platform operators and teams.
 
-    python -m registry validate agents/sre/log-triage.yaml
+    python -m registry validate agents/data/metrics-summary.yaml
     python -m registry apply agents/
-    python -m registry run sre/log-triage --prompt-file examples/sample-incident.log
+    python -m registry run data/metrics-summary --prompt-file examples/weekly-metrics.csv
     python -m registry runs
     python -m registry events <run_id>
     python -m registry show <run_id>               # readable summary + timeline of one run
     python -m registry audit                       # policy, budget and tool refusals
-    python -m registry eval eng/code-review --reps 2   # run an eval suite on the current backend
+    python -m registry eval data/metrics-summary   # run an eval suite on the current backend
     python -m registry evals                       # past eval runs and their scores
     python -m registry budgets
     python -m registry serve
     python -m registry tools                       # shared custom tool catalog
-    python -m registry tools call sre/service_owner_lookup --as eng --input '{"service": "billing"}'
+    python -m registry tools call data/metric_lookup --as product --input '{"metric": "signup_rate"}'
 """
 
 from __future__ import annotations
@@ -199,7 +199,7 @@ def cmd_tools(args) -> int:
         shared = "everyone" if "*" in tool.shared_with else ", ".join(dict.fromkeys([tool.owner, *tool.shared_with]))
         calls = usage.get(tool.name, {})
         calls_txt = ", ".join(f"{t} {n}" for t, n in sorted(calls.items())) or "none"
-        print(f"{ref}{'  [side effects]' if tool.side_effects else ''}")
+        print(ref)
         print(f"  usable by:  {shared}")
         print(f"  used by:    {', '.join(used_by.get(ref, [])) or 'no agents yet'}")
         print(f"  calls this month by team: {calls_txt}")
@@ -221,8 +221,7 @@ def cmd_tools_call(args) -> int:
         print(f"error: no tool '{args.ref}' in {platform.catalog.root}/", file=sys.stderr)
         return 2
     tool_input = json.loads(args.input) if args.input else dict(tool.example_input)
-    executor = ToolExecutor(platform.catalog, [tool], team=args.team, agent="cli", run_id="manual",
-                            dry_run=None if args.live else True)
+    executor = ToolExecutor(platform.catalog, [tool], team=args.team, agent="cli", run_id="manual")
     output, is_error = executor(tool.name, tool_input)
     print(f"{tool.ref} as team '{args.team}' input={json.dumps(tool_input)}")
     print(("ERROR " if is_error else "") + output)
@@ -295,11 +294,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_tools)
     tools_sub = p.add_subparsers(dest="tools_cmd")
     c = tools_sub.add_parser("call", help="run a tool's handler directly, as a given team")
-    c.add_argument("ref", help="owner/tool_name, e.g. sre/service_owner_lookup")
+    c.add_argument("ref", help="owner/tool_name, e.g. data/metric_lookup")
     c.add_argument("--as", dest="team", required=True, help="calling team (sharing rules apply)")
     c.add_argument("--input", help="JSON input; defaults to the tool's example_input")
-    c.add_argument("--live", action="store_true",
-                   help="let side-effecting tools act (otherwise dry run, unless REGISTRY_TOOLS_LIVE=1)")
     c.set_defaults(func=cmd_tools_call)
 
     p = sub.add_parser("serve", help="start the HTTP API and dashboard")

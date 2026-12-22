@@ -10,8 +10,8 @@ from .conftest import ROOT
 
 
 def _seed(platform):
-    for key, prompt in [("eng/code-review", "examples/code-review.diff"),
-                        ("eng/ci-failure-triage", "examples/ci-failure.log")]:
+    for key, prompt in [("data/metrics-summary", "examples/weekly-metrics.csv"),
+                        ("product/experiment-readout", "examples/experiment-results.txt")]:
         team, _, name = key.partition("/")
         platform.register(AgentSpec.from_file(ROOT / f"agents/{team}/{name}.yaml"))
         platform.launch(team, name, (ROOT / prompt).read_text())
@@ -21,21 +21,21 @@ def test_pages_render(platform):
     _seed(platform)
     c = TestClient(create_app(platform))
     home = c.get("/").text
-    assert "Runtimes side by side" in home and "eng/code-review" in home
+    assert "Runtimes side by side" in home and "data/metrics-summary" in home
     assert "fixed fake cost per run" in home  # what this runtime provides itself
 
     runs = c.get("/ui/runs").text
     assert runs.count("/ui/runs/run_") == 2
-    assert c.get("/ui/runs?agent=code-review").text.count("/ui/runs/run_") == 1
+    assert c.get("/ui/runs?agent=metrics-summary").text.count("/ui/runs/run_") == 1
 
     run_id = platform.store.list_runs()[0]["id"]
     detail = c.get(f"/ui/runs/{run_id}").text
-    assert "Timeline" in detail and "ci_test_history" in detail
+    assert "Timeline" in detail and "metric_lookup" in detail
     assert "Open in Console" not in detail  # fake runs have no Console session
     assert c.get("/ui/runs/run_nope").status_code == 404
 
     summary = c.get(f"/runs/{run_id}/summary").json()
-    assert summary["summary"]["tool_calls"] == 3
+    assert summary["summary"]["tool_calls"] == 2
 
 
 def test_refusals_page_and_audit_api(platform):

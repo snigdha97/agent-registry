@@ -1,9 +1,0 @@
-id: 02-clean-slugify-with-tests
-source: synthesized
-input: input.diff
-tags:
-- clean
-expect:
-  verdict:
-  - Approve
-  - Approve with changes

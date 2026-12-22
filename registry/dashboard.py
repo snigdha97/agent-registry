@@ -1,4 +1,4 @@
-"""The HTML dashboard: runs, run timelines, refusals (and, later, evals).
+"""The HTML dashboard: runs, run timelines, refusals and evals.
 
 Runtime-neutral on purpose. The platform team is comparing several agent
 runtimes, so every page groups or filters by `runtime` and measures each one
@@ -486,11 +486,6 @@ SUITE_NOTES = {
     "data/metrics-summary": "Does the Data agent get the weekly totals right, and spot the odd day?",
     "product/experiment-readout": "Does the Product agent call a clear winner, and say it is too early when there "
                                   "is too little data?",
-    "eng/code-review": "Agent suite: finds the planted bug, right verdict, no false alarms on clean diffs.",
-    "eng/ci-failure-triage": "Agent suite: right classification, and calls the shared ci_test_history and "
-                             "service_owner_lookup tools with the right input.",
-    "sre/log-triage": "Agent suite: right cause and owner, and pages through the shared page_oncall tool only "
-                      "when the incident is still ongoing (always a dry run).",
 }
 
 
@@ -513,7 +508,7 @@ def evals_page(sources: RunSources) -> str:
     every = sources.eval_runs()
     if not every:
         body = ("<h1>Evals</h1><p class=sub>No eval runs yet.</p><div class=card>Run one offline:"
-                "<pre>REGISTRY_BACKEND=fake python -m registry eval eng/code-review --reps 2</pre></div>")
+                "<pre>REGISTRY_BACKEND=fake python -m registry eval data/metrics-summary</pre></div>")
         return page("Evals", "/ui/evals", body)
     parts = ["<h1>Evals</h1><p class=sub>Each suite runs one agent over fixed cases and grades every answer with "
              "code checks. Same cases, same graders, whatever the runtime, so scores line up side by side.</p>"]

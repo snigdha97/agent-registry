@@ -28,22 +28,18 @@ def test_register_rejects_policy_violation(platform):
 
 def test_register_dir(platform):
     results = platform.register_dir(ROOT / "agents")
-    assert [r.key for _, r in results] == [
-        "data/metrics-summary",
-        "eng/ci-failure-triage", "eng/code-review", "eng/dependency-upgrade-review",
-        "growth/weekly-metrics", "product/experiment-readout", "sre/log-triage",
-    ]
+    assert [r.key for _, r in results] == ["data/metrics-summary", "product/experiment-readout"]
 
 
 def test_run_end_to_end(platform, sample_spec):
     platform.register(sample_spec)
-    log = (ROOT / "examples/sample-incident.log").read_text()
-    run = platform.launch("sre", "log-triage", log)
+    log = (ROOT / "examples/weekly-metrics.csv").read_text()
+    run = platform.launch("data", "metrics-summary", log)
 
     assert run["status"] == "completed"
     assert run["cost_cents"] == 23
     assert run["budget_cents"] == 50
-    assert "Earliest error" in run["output"]
+    assert "signups: 3,161" in run["output"]
 
     session = platform.backend.sessions[run["session_id"]]
     assert session["budget"] == {"type": "limit", "max_list_cost": {"amount": "50", "currency": "USD"}}
@@ -58,50 +54,50 @@ def test_run_end_to_end(platform, sample_spec):
 
 def test_environment_created_once(platform, sample_spec):
     platform.register(sample_spec)
-    platform.launch("sre", "log-triage", "hi")
-    platform.launch("sre", "log-triage", "hi")
+    platform.launch("data", "metrics-summary", "hi")
+    platform.launch("data", "metrics-summary", "hi")
     assert len(platform.backend.environments) == 1
 
 
 def test_unknown_agent(platform):
     with pytest.raises(NotFound):
-        platform.launch("sre", "nope", "hi")
+        platform.launch("data", "nope", "hi")
 
 
 def test_budget_math_and_exhaustion(platform, sample_spec, policy):
-    policy.teams["sre"].monthly_budget_usd = 1  # $1.00 = 100c
+    policy.teams["data"].monthly_budget_usd = 1  # $1.00 = 100c
     platform.register(sample_spec)
 
-    platform.launch("sre", "log-triage", "x")  # 23c
-    platform.launch("sre", "log-triage", "x")  # 23c
-    platform.launch("sre", "log-triage", "x")  # 23c
-    b = platform.team_budget("sre")
+    platform.launch("data", "metrics-summary", "x")  # 23c
+    platform.launch("data", "metrics-summary", "x")  # 23c
+    platform.launch("data", "metrics-summary", "x")  # 23c
+    b = platform.team_budget("data")
     assert (b["spent_cents"], b["remaining_cents"]) == (69, 31)
 
     # Next run is capped at the 31c that is left, not the agent's 50c.
-    run = platform.create_run("sre", "log-triage", "x")
+    run = platform.create_run("data", "metrics-summary", "x")
     assert run["budget_cents"] == 31
-    assert platform.team_budget("sre")["reserved_cents"] == 31
+    assert platform.team_budget("data")["reserved_cents"] == 31
     platform.execute_run(run["id"])
 
     # 92c spent; the last 8c is less than a run costs, so the platform caps
     # the session at 8c and Managed Agents stops it at the budget.
-    capped = platform.launch("sre", "log-triage", "x")
+    capped = platform.launch("data", "metrics-summary", "x")
     assert capped["budget_cents"] == 8
     assert capped["status"] == "budget_reached"
-    assert platform.team_budget("sre")["remaining_cents"] == 0
+    assert platform.team_budget("data")["remaining_cents"] == 0
 
     with pytest.raises(BudgetExceeded):
-        platform.create_run("sre", "log-triage", "x")
+        platform.create_run("data", "metrics-summary", "x")
 
 
 def test_in_flight_runs_reserve_budget(platform, sample_spec, policy):
-    policy.teams["sre"].monthly_budget_usd = 1
+    policy.teams["data"].monthly_budget_usd = 1
     platform.register(sample_spec)
-    platform.create_run("sre", "log-triage", "x")  # reserves 50c
-    platform.create_run("sre", "log-triage", "x")  # reserves 50c
+    platform.create_run("data", "metrics-summary", "x")  # reserves 50c
+    platform.create_run("data", "metrics-summary", "x")  # reserves 50c
     with pytest.raises(BudgetExceeded):
-        platform.create_run("sre", "log-triage", "x")
+        platform.create_run("data", "metrics-summary", "x")
 
 
 def test_failed_session_start_releases_reservation(platform, sample_spec, monkeypatch):
@@ -112,7 +108,7 @@ def test_failed_session_start_releases_reservation(platform, sample_spec, monkey
 
     monkeypatch.setattr(platform.backend, "start_session", boom)
     with pytest.raises(RuntimeError):
-        platform.create_run("sre", "log-triage", "x")
-    b = platform.team_budget("sre")
+        platform.create_run("data", "metrics-summary", "x")
+    b = platform.team_budget("data")
     assert (b["reserved_cents"], b["spent_cents"]) == (0, 0)
-    assert platform.store.list_runs("sre")[0]["status"] == "failed"
+    assert platform.store.list_runs("data")[0]["status"] == "failed"

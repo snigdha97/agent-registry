@@ -1,10 +1,10 @@
 """Evals: run one agent over a fixed set of cases and grade every answer.
 
-    python -m registry eval eng/code-review --reps 2
+    python -m registry eval data/metrics-summary
     python -m registry evals                     # past eval runs
 
-A suite lives in evals/<team>/<agent>/: a README saying what "good" means,
-and one folder per case under cases/, holding case.yaml and the input file.
+A suite lives in evals/<team>/<agent>/cases/, with one folder per case: the
+input file, and case.yaml, which says what a good answer must do.
 
 Every case runs through the platform like any other run (policy, the eval
 budget pool and the run log all apply), tagged purpose="eval", on whichever
@@ -12,8 +12,8 @@ runtime REGISTRY_BACKEND picks. Results are stored next to the runs, so the
 dashboard can put several runtimes' scores side by side.
 
 Graders are plain code checks. They test what can be checked exactly (did it
-finish, is the verdict right, does it mention the planted bug); they do not
-judge how well the review is written.
+finish, is the verdict right, does it give the right total, did it call the
+shared tool); they do not judge how well the answer is written.
 """
 
 from __future__ import annotations
@@ -29,9 +29,6 @@ from . import runlog
 from .service import Platform
 from .spec import AgentSpec
 
-VERDICTS = ["Too early to tell", "Won", "Lost",  # experiment-readout
-            "Approve with changes", "Request changes", "Approve"]  # code-review, longest first
-
 
 @dataclass
 class Case:
@@ -39,7 +36,6 @@ class Case:
     input: str
     tags: list[str]
     expect: dict
-    source: str = "synthesized"
 
 
 @dataclass
@@ -58,10 +54,9 @@ class Suite:
             meta = yaml.safe_load((case_dir / "case.yaml").read_text())
             suite.cases.append(Case(
                 id=meta.get("id", case_dir.name),
-                input=(case_dir / meta.get("input", "input.diff")).read_text(),
+                input=(case_dir / meta["input"]).read_text(),
                 tags=meta.get("tags", []),
                 expect=meta.get("expect", {}),
-                source=meta.get("source", "synthesized"),
             ))
         return suite
 
@@ -69,39 +64,27 @@ class Suite:
 # -- graders -----------------------------------------------------------------
 
 def find_verdict(output: str) -> str | None:
-    """The verdict on the last lines that name one (the agent is asked to end with it)."""
-    for line in reversed(output.strip().splitlines()[-5:]):
-        for v in VERDICTS:
-            if re.search(rf"\b{re.escape(v)}\b", line, re.IGNORECASE):
-                return v
-    return None
+    """What the answer's last "Verdict: ..." line says."""
+    found = re.findall(r"^\W*verdict:\s*(.+)$", output.replace("*", ""), re.IGNORECASE | re.MULTILINE)
+    return found[-1].strip(" .") if found else None
 
 
 def grade(case: Case, run: dict, events: list[dict] | None = None) -> list[dict]:
     """One entry per check: {name, passed, detail}. `events` is the run's
     event log, needed for the tool checks."""
     output = run.get("output") or ""
-    low = output.lower()
     checks = [{"name": "completed", "passed": run.get("status") == "completed",
                "detail": run.get("status")}]
 
-    expected = case.expect.get("verdict")
-    if expected:
-        allowed = [expected] if isinstance(expected, str) else list(expected)
+    if expected := case.expect.get("verdict"):
         got = find_verdict(output)
-        checks.append({"name": "verdict", "passed": got in allowed,
-                       "detail": f"expected {' or '.join(allowed)}, got {got or 'none'}"})
+        checks.append({"name": "verdict", "passed": (got or "").lower() == expected.lower(),
+                       "detail": f"expected {expected}, got {got or 'none'}"})
 
     for item in case.expect.get("must_find", []):
-        hit = next((k for k in item["keywords"] if k.lower() in low), None)
-        file_ok = not item.get("file") or Path(item["file"]).name.lower() in low
-        checks.append({"name": f"finds: {item['what']}", "passed": bool(hit) and file_ok,
-                       "detail": (f"matched '{hit}'" if hit else f"none of {item['keywords']}")
-                       + ("" if file_ok else f"; {item['file']} not named")})
-
-    for text in case.expect.get("must_not_mention", []):
-        checks.append({"name": f"does not mention '{text}'", "passed": text.lower() not in low,
-                       "detail": ""})
+        hit = next((k for k in item["keywords"] if k.lower() in output.lower()), None)
+        checks.append({"name": f"finds: {item['what']}", "passed": bool(hit),
+                       "detail": f"matched '{hit}'" if hit else f"none of {item['keywords']}"})
 
     checks += grade_tools(case.expect.get("tools") or {}, events or [])
     return checks
@@ -127,19 +110,12 @@ def grade_tools(expect: dict, events: list[dict]) -> list[dict]:
             ok = any(want.lower() in (c["output_full"] or "").lower() for c in matching)
             checks.append({"name": f"{tool} result contains '{want}'", "passed": ok,
                            "detail": (matching[0]["output"] or "")[:120]})
-    for tool in expect.get("must_not_call", []):
-        n = sum(1 for c in calls if c["name"] == tool)
-        checks.append({"name": f"does not call {tool}", "passed": n == 0, "detail": f"called {n} time(s)" if n else ""})
     if expect.get("no_tool_errors"):
         # Shared tools only. A shell command that exits non-zero is normal: grep
         # does it when nothing matches, and the agent just carries on.
         errs = [c for c in calls if c["is_error"] and c["kind"] == "custom"]
         checks.append({"name": "no shared tool errors", "passed": not errs,
                        "detail": "; ".join(f"{c['name']}: {c['output']}" for c in errs)[:200]})
-    if expect.get("every_call_answered"):
-        open_calls = [c["name"] for c in calls if c["kind"] == "custom" and c["output"] is None and not c["denied"]]
-        checks.append({"name": "every custom tool call got a result", "passed": not open_calls,
-                       "detail": ", ".join(open_calls)})
     return checks
 
 

@@ -17,7 +17,7 @@ def policy() -> Policy:
 
 @pytest.fixture
 def sample_spec() -> AgentSpec:
-    return AgentSpec.from_file(ROOT / "agents/sre/log-triage.yaml")
+    return AgentSpec.from_file(ROOT / "agents/data/metrics-summary.yaml")
 
 
 @pytest.fixture
