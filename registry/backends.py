@@ -250,7 +250,7 @@ class FakeBackend:
         # real handler and answers, and the session resumes.
         tool_notes, tool_outputs = [], []
         if tools is not None and stop == "end_turn":
-            for name, tool_input in fake_tool_calls(agent_name, prompt, getattr(tools, "specs", {})):
+            for name, tool_input in fake_tool_calls(prompt, getattr(tools, "specs", {})):
                 use = ev("agent.custom_tool_use", name=name, input=tool_input, evaluated_permission="allow")
                 ev("session.status_idle", stop_reason={"type": "requires_action", "event_ids": [use["id"]]})
                 output, is_error = tools(name, tool_input)

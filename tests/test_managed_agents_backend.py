@@ -81,7 +81,7 @@ def test_register_sends_agent_payload(real_platform, server, sample_spec):
     assert (result.remote_id, result.version) == ("agent_1", 1)
     method, path, body = server.requests[-1]
     assert (method, path) == ("POST", "/v1/agents")
-    assert body["model"] == {"id": "claude-opus-5-5", "effort": "medium"}
+    assert body["model"] == {"id": "claude-sonnet-5-5", "effort": "medium"}
     assert body["tools"][0]["type"] == "agent_toolset_20260401"
 
     changed = sample_spec.model_copy(update={"description": "v2"})
@@ -91,7 +91,7 @@ def test_register_sends_agent_payload(real_platform, server, sample_spec):
 
 def test_run_sends_budget_denies_asks_and_records_cost(real_platform, server, sample_spec):
     real_platform.register(sample_spec)
-    run = real_platform.launch("sre", "log-triage", "ERROR boom")
+    run = real_platform.launch("data", "metrics-summary", "ERROR boom")
 
     sessions_create = next(b for m, p, b in server.requests if p == "/v1/sessions")
     assert sessions_create["agent"] == {"type": "agent", "id": "agent_1", "version": 1}

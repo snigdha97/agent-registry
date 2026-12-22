@@ -17,37 +17,37 @@ def _run(platform, key: str, prompt_file: str, purpose: str = "run") -> dict:
 
 
 def test_run_records_runtime_tokens_and_timing(platform):
-    run = _run(platform, "eng/ci-failure-triage", "examples/ci-failure.log")
+    run = _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")
     assert run["runtime"] == "fake"
     assert run["purpose"] == "run"
     assert run["input_tokens"] == 1800 and run["output_tokens"] == 240
     assert run["model_requests"] == 1
-    assert run["tool_calls"] == 3  # bash + two shared custom tools
+    assert run["tool_calls"] == 4  # bash + three metric_lookup calls
     assert run["tool_errors"] == 0
     assert run["duration_ms"] is not None and run["first_action_ms"] is not None
     assert run["cost_source"] == "fixed fake cost"
 
 
 def test_summary_and_timeline_pair_tool_calls_with_results(platform):
-    run = _run(platform, "eng/ci-failure-triage", "examples/ci-failure.log")
+    run = _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")
     events = [e["payload"] for e in platform.store.list_events(run["id"])]
 
     calls = runlog.tool_calls(events)
-    assert [c["name"] for c in calls] == ["bash", "ci_test_history", "service_owner_lookup"]
-    assert [c["kind"] for c in calls] == ["built-in", "custom", "custom"]
+    assert [c["name"] for c in calls] == ["bash", "metric_lookup", "metric_lookup", "metric_lookup"]
+    assert [c["kind"] for c in calls] == ["built-in", "custom", "custom", "custom"]
     assert all(c["output"] for c in calls)
 
     s = runlog.summarize(events)
-    assert s["tools_used"] == ["bash", "ci_test_history", "service_owner_lookup"]
+    assert s["tools_used"] == ["bash", "metric_lookup"]
     assert s["stop_reason"] == "end_turn"
 
     kinds = [row["kind"] for row in runlog.timeline(events)]
     assert kinds[0] == "input" and kinds[-1] == "stop"
-    assert "message" in kinds and kinds.count("tool") == 3
+    assert "message" in kinds and kinds.count("tool") == 4
 
 
 def test_eval_runs_are_tagged(platform):
-    run = _run(platform, "eng/code-review", "examples/code-review.diff", purpose="eval")
+    run = _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv", purpose="eval")
     assert run["purpose"] == "eval"
     assert [r["id"] for r in platform.store.list_runs(purpose="eval")] == [run["id"]]
     assert platform.store.list_runs(purpose="run") == []
@@ -56,10 +56,10 @@ def test_eval_runs_are_tagged(platform):
 def test_policy_and_budget_refusals_are_logged(platform, policy):
     with pytest.raises(PolicyViolation):
         platform.register(AgentSpec.from_file(ROOT / "examples/rejected-agent.yaml"))
-    policy.teams["sre"].monthly_budget_usd = 0.01
+    policy.teams["data"].monthly_budget_usd = 0.01
     with pytest.raises(BudgetExceeded):
-        _run(platform, "sre/log-triage", "examples/sample-incident.log")
-        _run(platform, "sre/log-triage", "examples/sample-incident.log")
+        _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")
+        _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")
 
     kinds = [d["kind"] for d in platform.store.list_decisions()]
     assert kinds == ["budget_refused", "policy_rejected"]  # newest first
@@ -77,7 +77,7 @@ def test_denied_tool_calls_are_logged(platform, monkeypatch):
         return original(session_id, prompt, on_event, max_seconds, tools=tools)
 
     monkeypatch.setattr(backend, "run", run_with_denied_call)
-    run = _run(platform, "sre/log-triage", "examples/sample-incident.log")
+    run = _run(platform, "data/metrics-summary", "examples/weekly-metrics.csv")
     denied = platform.store.list_decisions(kind="tool_denied")
     assert denied[0]["run_id"] == run["id"] and denied[0]["detail"]["tool"] == "bash"
     assert runlog.summarize([e["payload"] for e in platform.store.list_events(run["id"])])["tools_denied"] == 1

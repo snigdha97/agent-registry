@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS platform_events (
 CREATE INDEX IF NOT EXISTS platform_events_at ON platform_events (at);
 CREATE TABLE IF NOT EXISTS eval_runs (
     id          TEXT PRIMARY KEY,
-    suite       TEXT NOT NULL,      -- e.g. eng/code-review
+    suite       TEXT NOT NULL,      -- e.g. data/metrics-summary
     agent       TEXT NOT NULL,      -- team/name
     agent_version INTEGER,
     runtime     TEXT NOT NULL,
