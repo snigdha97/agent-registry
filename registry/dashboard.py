@@ -24,11 +24,16 @@ from pathlib import Path
 
 from . import evals as evals_mod
 from . import runlog
-from .platform_evals import SCRATCH_SUFFIX
 from .spec import cents_to_usd
 from .store import Store
 
 e = html.escape
+
+# The platform checks used to be an eval suite that kept its runs in separate
+# "<db>.platform-eval.db" files. They are regular tests now, but old files may
+# still be there: old eval results link to those runs, and they must not be
+# counted as real ones.
+SCRATCH_SUFFIX = ".platform-eval.db"
 
 # What each runtime does itself and what the registry fills in. A runtime not
 # listed here (say a new backend for another platform) still shows up; it
@@ -97,8 +102,7 @@ class RunSources:
         return None
 
     def _visible(self):
-        """Stores whose runs and refusals count. The platform-guarantees
-        scratch databases only back links from the Evals page."""
+        """Stores whose runs and refusals count (see SCRATCH_SUFFIX)."""
         return [(p, s) for p, s in self.stores if not p.endswith(SCRATCH_SUFFIX)]
 
     def _tag(self, path: str, run: dict) -> dict:
@@ -482,9 +486,6 @@ SUITE_NOTES = {
     "data/metrics-summary": "Does the Data agent get the weekly totals right, and spot the odd day?",
     "product/experiment-readout": "Does the Product agent call a clear winner, and say it is too early when there "
                                   "is too little data?",
-    "platform/guarantees": "What the registry promises around every agent: policy rejections, team budgets, the "
-                           "session cap, shared custom tools (sharing rules, round trip, dry run) and a complete "
-                           "run log. Scenarios tagged runtime depend on the runtime doing its part.",
     "eng/code-review": "Agent suite: finds the planted bug, right verdict, no false alarms on clean diffs.",
     "eng/ci-failure-triage": "Agent suite: right classification, and calls the shared ci_test_history and "
                              "service_owner_lookup tools with the right input.",
@@ -516,8 +517,8 @@ def evals_page(sources: RunSources) -> str:
         return page("Evals", "/ui/evals", body)
     parts = ["<h1>Evals</h1><p class=sub>Each suite runs one agent over fixed cases and grades every answer with "
              "code checks. Same cases, same graders, whatever the runtime, so scores line up side by side.</p>"]
-    # The platform's own guarantees first, then one suite per agent.
-    for suite in sorted({ev["suite"] for ev in every}, key=lambda name: (not name.startswith("platform/"), name)):
+    # Suites that are still in the repo first, then old results.
+    for suite in sorted({ev["suite"] for ev in every}, key=lambda name: (name not in SUITE_NOTES, name)):
         runs = [ev for ev in every if ev["suite"] == suite]
         latest: dict[str, dict] = {}
         for ev in runs:  # newest first, so the first per runtime is its latest
@@ -535,11 +536,11 @@ def evals_page(sources: RunSources) -> str:
                 f"<td><a href='/ui/evals/{e(ev['id'])}'>{e(ev['started_at'][:16].replace('T', ' '))}</a>"
                 f"<br><span class=muted>v{ev['agent_version'] or '?'} · {ev['reps']} rep(s)"
                 f"{' · ' + e(ev['label']) if ev['label'] else ''}</span></td></tr>")
-        missing = [rt for rt in KNOWN_RUNTIMES if rt not in latest]
+        missing = [rt for rt in KNOWN_RUNTIMES if rt not in latest and suite in SUITE_NOTES]
         hint = "".join(
             f"<p class=note>{runtime_chip(rt)} not evaluated yet. On your machine: "
             f"<code>REGISTRY_BACKEND={e(rt)} python -m registry eval {e(suite)} --reps 2</code></p>" for rt in missing)
-        about = SUITE_NOTES.get(suite, "Agent suite: what the agent answers and which shared tools it calls.")
+        about = SUITE_NOTES.get(suite, "Old results: this suite is no longer in the repo.")
         parts.append(
             f"<h2>{e(suite)}: latest score per runtime</h2><p class=sub>{e(about)}</p><table><tr><th>Runtime</th><th>Pass rate</th>{head}"
             "<th class=n>Cost</th><th class=n>Median time</th><th class=n>Tokens in / out</th><th>Run</th></tr>"

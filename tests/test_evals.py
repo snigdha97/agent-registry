@@ -102,3 +102,31 @@ def test_evals_pages_compare_runtimes(platform, policy, suite, tmp_path):
     detail = c.get(f"/ui/evals/{eval_id}").text
     assert "05-admin-route-auth-removed" in detail and "second runtime" in detail
     assert c.get("/evals").json()[0]["scorecard"]["results"] == 12
+
+
+def test_tool_checks_in_agent_suites(platform):
+    suite = evals.Suite.load("eng/ci-failure-triage", ROOT / "evals")
+    eval_id = evals.run_suite(platform, suite, agents_dir=ROOT / "agents", case_ids=["01-env-var-removed"])
+    [r] = platform.store.list_eval_results(eval_id)
+    names = {c["name"]: c["passed"] for c in r["checks"]}
+    assert names["calls ci_test_history with 'test_invoice_due_date_end_of_month'"]
+    assert names["service_owner_lookup result contains '#billing-eng'"]
+    assert names["no shared tool errors"] and names["every custom tool call got a result"]
+
+    log_suite = evals.Suite.load("sre/log-triage", ROOT / "evals")
+    eval_id = evals.run_suite(platform, log_suite, agents_dir=ROOT / "agents")
+    by_case = {r["case_id"]: {c["name"]: c["passed"] for c in r["checks"]}
+               for r in platform.store.list_eval_results(eval_id)}
+    assert by_case["01-recovered-after-rollback"]["does not call page_oncall"]
+    assert by_case["02-still-failing-pages-owner"]["page_oncall result contains 'dry run'"]
+
+
+def test_grade_tools_flags_missing_and_unwanted_calls():
+    events = [
+        {"id": "e1", "type": "agent.custom_tool_use", "name": "page_oncall", "input": {"service": "x"}},
+        {"id": "e2", "type": "user.custom_tool_result", "custom_tool_use_id": "e1", "is_error": True,
+         "content": [{"type": "text", "text": "Error: boom"}]},
+    ]
+    checks = evals.grade_tools({"must_call": [{"tool": "service_owner_lookup"}], "must_not_call": ["page_oncall"],
+                                "no_tool_errors": True}, events)
+    assert [c["passed"] for c in checks] == [False, False, False]
