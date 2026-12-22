@@ -29,7 +29,8 @@ from . import runlog
 from .service import Platform
 from .spec import AgentSpec
 
-VERDICTS = ["Approve with changes", "Request changes", "Approve"]  # longest first
+VERDICTS = ["Too early to tell", "Won", "Lost",  # experiment-readout
+            "Approve with changes", "Request changes", "Approve"]  # code-review, longest first
 
 
 @dataclass
@@ -130,8 +131,10 @@ def grade_tools(expect: dict, events: list[dict]) -> list[dict]:
         n = sum(1 for c in calls if c["name"] == tool)
         checks.append({"name": f"does not call {tool}", "passed": n == 0, "detail": f"called {n} time(s)" if n else ""})
     if expect.get("no_tool_errors"):
-        errs = [c for c in calls if c["is_error"]]
-        checks.append({"name": "no tool errors", "passed": not errs,
+        # Shared tools only. A shell command that exits non-zero is normal: grep
+        # does it when nothing matches, and the agent just carries on.
+        errs = [c for c in calls if c["is_error"] and c["kind"] == "custom"]
+        checks.append({"name": "no shared tool errors", "passed": not errs,
                        "detail": "; ".join(f"{c['name']}: {c['output']}" for c in errs)[:200]})
     if expect.get("every_call_answered"):
         open_calls = [c["name"] for c in calls if c["kind"] == "custom" and c["output"] is None and not c["denied"]]

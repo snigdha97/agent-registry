@@ -1,0 +1,12 @@
+# Same two weeks, but support tickets doubled on 17 November.
+input: input.csv
+tags: [odd-day]
+expect:
+  must_find:
+    - {what: the odd day, keywords: ["2026-11-17"]}
+    - {what: that day's value, keywords: ["131"]}
+    - {what: "who owns the metric, from metric_lookup", keywords: ["Customer Care"]}
+  tools:
+    must_call:
+      - {tool: metric_lookup, input_contains: support_tickets, result_contains: lower}
+    no_tool_errors: true

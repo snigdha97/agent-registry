@@ -479,6 +479,9 @@ def refusals_page(sources: RunSources, kind: str = "") -> str:
 KNOWN_RUNTIMES = ["managed-agents"]
 
 SUITE_NOTES = {
+    "data/metrics-summary": "Does the Data agent get the weekly totals right, and spot the odd day?",
+    "product/experiment-readout": "Does the Product agent call a clear winner, and say it is too early when there "
+                                  "is too little data?",
     "platform/guarantees": "What the registry promises around every agent: policy rejections, team budgets, the "
                            "session cap, shared custom tools (sharing rules, round trip, dry run) and a complete "
                            "run log. Scenarios tagged runtime depend on the runtime doing its part.",

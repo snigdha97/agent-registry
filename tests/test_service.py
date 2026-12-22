@@ -29,8 +29,9 @@ def test_register_rejects_policy_violation(platform):
 def test_register_dir(platform):
     results = platform.register_dir(ROOT / "agents")
     assert [r.key for _, r in results] == [
+        "data/metrics-summary",
         "eng/ci-failure-triage", "eng/code-review", "eng/dependency-upgrade-review",
-        "growth/weekly-metrics", "sre/log-triage",
+        "growth/weekly-metrics", "product/experiment-readout", "sre/log-triage",
     ]
 
 

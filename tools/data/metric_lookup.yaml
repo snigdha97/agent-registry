@@ -1,0 +1,22 @@
+# The Data team owns this tool and shares it with Product. Remove "product"
+# from shared_with and Product's agent can no longer use it.
+name: metric_lookup
+owner: data
+shared_with: [product]
+description: |
+  Look up the company's official definition of a metric. Use it before
+  judging whether a change in a metric is good or bad; never guess the
+  direction from the name. `metric` is the metric's name as it appears in the
+  data, for example "signups" or "cancellation_rate". Returns what the metric
+  means, whether higher or lower is better, and which team owns it, or
+  found=false with the list of known metrics.
+input_schema:
+  type: object
+  properties:
+    metric:
+      type: string
+      description: Metric name, for example cancellation_rate.
+  required: [metric]
+  additionalProperties: false
+example_input:
+  metric: signups
