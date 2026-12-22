@@ -46,7 +46,7 @@ def test_run_end_to_end(platform, sample_spec):
     assert session["metadata"]["run_id"] == run["id"]
 
     types = [e["type"] for e in platform.store.list_events(run["id"])]
-    assert types[0] == "user.message" and types[-1] == "session.status_idle"
+    assert types[0] == "user.define_outcome" and types[-1] == "session.status_idle"
     assert "agent.tool_use" in types and "session.usage" in types
     # backfill after the stream must not duplicate events
     assert len(types) == len(set(e["id"] for e in platform.store.list_events(run["id"])))

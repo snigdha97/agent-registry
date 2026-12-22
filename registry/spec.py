@@ -30,6 +30,17 @@ class McpServer(BaseModel):
     url: str
 
 
+class Outcome(BaseModel):
+    """What "done" looks like. Managed Agents' built-in grader checks the
+    agent's finished file against the rubric, and sends it back to revise
+    until it passes or max_iterations is used up."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rubric: str = Field(min_length=1)
+    max_iterations: int = Field(default=3, ge=1, le=20)  # Managed Agents' own default and limit
+
+
 class AgentSpec(BaseModel):
     """One team-owned agent, as written in agents/<team>/<name>.yaml.
 
@@ -50,6 +61,7 @@ class AgentSpec(BaseModel):
     # Shared custom tools from the tools/ catalog, by "<owner team>/<tool name>".
     custom_tools: list[str] = Field(default_factory=list)
     run_budget_usd: Decimal | None = None
+    outcome: Outcome | None = None
 
     @property
     def key(self) -> str:

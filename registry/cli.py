@@ -77,6 +77,8 @@ def cmd_run(args) -> int:
         return 1
     print(f"run {run['id']}  session {run['session_id']}  status {run['status']}  "
           f"cost {cents_to_usd(run['cost_cents'] or 0)} of {cents_to_usd(run['budget_cents'])} cap")
+    for v in runlog.grader_verdicts([e["payload"] for e in platform.store.list_events(run["id"])]):
+        print(f"grader on draft {v['draft']}: {v['result'].replace('_', ' ')}")
     if run["output"]:
         print("\n" + run["output"])
     if run["error"]:
@@ -117,7 +119,7 @@ def cmd_show(args) -> int:
     print()
     for row in runlog.timeline(events):
         offset = f"+{row['offset_s']:>5.1f}s" if row["offset_s"] is not None else "       "
-        detail = row["detail"] if row["kind"] == "message" else row["detail"][:110]
+        detail = row["detail"] if row["kind"] in ("message", "grader") else row["detail"][:110]
         print(f"{offset}  {row['label']:<34} {detail}")
     return 0
 
