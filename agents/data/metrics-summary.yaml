@@ -26,8 +26,9 @@ system: |
 
   Keep it under 200 words. Do not guess at causes the data cannot show.
 
-  Save the finished summary to /mnt/session/outputs/summary.md, then reply
-  with the same full text. If you are asked to revise it, do both again.
+  Save the finished summary to /mnt/session/outputs/summary.md with the write
+  tool, then reply with the same full text. If you are asked to revise it, do
+  both again.
 
 # Managed Agents' built-in grader reads summary.md and checks it against this
 # rubric. If something fails, the agent gets the feedback and tries again.

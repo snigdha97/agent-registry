@@ -16,6 +16,11 @@ def message(id, text):
     return {"id": id, "type": "agent.message", "content": [{"type": "text", "text": text}]}
 
 
+def save(id, text):
+    return {"id": id, "type": "agent.tool_use", "name": "write", "evaluated_permission": "allow",
+            "input": {"file_path": "/mnt/session/outputs/summary.md", "content": text}}
+
+
 def verdict(id, iteration, result, explanation):
     return {"id": id, "type": "span.outcome_evaluation_end", "iteration": iteration, "result": result,
             "explanation": explanation, "outcome_id": "outc_1", "outcome_evaluation_start_id": "x"}
@@ -42,10 +47,12 @@ def launch(platform, server, spec, script, purpose="run"):  # noqa: F811
 
 def test_agent_revises_until_the_grader_is_satisfied(real_platform, server, sample_spec):  # noqa: F811
     run = launch(real_platform, server, sample_spec, [
-        message("sevt_a", "Draft one"),
+        save("sevt_a", "Draft one"),
         verdict("sevt_b", 0, "needs_revision", "Criterion 1: no opening sentence."),
-        message("sevt_c", "Draft two"),
+        save("sevt_c", "Draft two"),
+        message("sevt_c2", "I've revised the summary."),
         verdict("sevt_d", 1, "satisfied", "All criteria met."),
+        message("sevt_e", "The grader found all criteria met."),
         idle("end_turn"),
     ])
 
@@ -53,7 +60,7 @@ def test_agent_revises_until_the_grader_is_satisfied(real_platform, server, samp
         "type": "user.define_outcome", "description": CSV, "max_iterations": 3,
         "rubric": {"type": "text", "content": sample_spec.outcome.rubric},
     }
-    assert (run["status"], run["output"]) == ("completed", "Draft two")  # not the rejected draft
+    assert (run["status"], run["output"]) == ("completed", "Draft two")  # the file, not the chat around it
     assert [(v["draft"], v["result"]) for v in runlog.grader_verdicts(events(real_platform, run))] == [
         (1, "needs_revision"), (2, "satisfied")]
 
@@ -64,11 +71,19 @@ def test_agent_revises_until_the_grader_is_satisfied(real_platform, server, samp
 
 def test_the_last_draft_survives_if_the_budget_runs_out_mid_revision(real_platform, server, sample_spec):  # noqa: F811
     run = launch(real_platform, server, sample_spec, [
-        message("sevt_a", "Draft one"),
+        save("sevt_a", "Draft one"),
         verdict("sevt_b", 0, "needs_revision", "Too long."),
         idle("budget_reached"),
     ])
     assert (run["status"], run["output"]) == ("budget_reached", "Draft one")
+
+
+def test_output_file_applies_edits_and_skips_failed_calls():
+    edit = {"id": "e", "type": "agent.tool_use", "name": "edit",
+            "input": {"file_path": "/mnt/session/outputs/summary.md", "old_string": "one", "new_string": "two"}}
+    failed = {"id": "r", "type": "agent.tool_result", "tool_use_id": "w2", "is_error": True}
+    assert runlog.output_file([save("w1", "Draft one"), edit, save("w2", "lost"), failed]) == "Draft two"
+    assert runlog.output_file([message("m", "Hi")]) is None
 
 
 def test_evals_score_the_first_try_without_the_grader(real_platform, server, sample_spec):  # noqa: F811
