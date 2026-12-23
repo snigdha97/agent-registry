@@ -132,7 +132,7 @@ The Claude Console has no "team" setting. The closest thing is a [workspace](htt
 | What did one agent use? | Tokens, not dollars: on the Usage page, group by agent | Dollars per run: filter Runs by agent |
 | What did one run cost? | Yes, on the [Sessions page](https://platform.claude.com/docs/en/managed-agents/session-observability) | Yes, and it is the same number: we read it from Managed Agents |
 | Can a team's spend be capped? | A monthly limit per workspace. In the default workspace it might not count Managed Agents sessions. | A monthly budget per team, in [`config/policy.yaml`](config/policy.yaml). A run is refused when nothing is left. |
-| Does it cover all our Claude spend? | Yes | No, only runs started through this registry |
+| Does it cover all our Claude API spend? | Yes, everything in that Console account | No, only runs started through this registry |
 
 **Do API keys work as team labels?** Not reliably for Managed Agents. Keys have names, and the Usage page can filter tokens by key. But some Managed Agents usage, such as sessions started with a workspace key, is [recorded with no API key](https://platform.claude.com/docs/en/managed-agents/session-observability).
 
