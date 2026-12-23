@@ -122,6 +122,24 @@ python -m registry validate agents/product/experiment-readout.yaml
 
 ![One run: what the agent did, step by step](docs/screenshots/run-detail.png)
 
+## Tracking costs by team
+
+The Claude Console has no "team" setting. The closest thing is a [workspace](https://platform.claude.com/docs/en/manage-claude/workspaces): give each team its own, and you can see spend for each one. This registry runs every team's agents through one sign-in, so all their spend lands in one workspace. The dashboard is what splits it by team.
+
+| Question | Claude Console | This dashboard |
+|---|---|---|
+| What did each team spend? | Only if each team has its own workspace. Pick a workspace on the [Cost page](https://support.claude.com/en/articles/9534590-cost-and-usage-reporting-in-the-claude-console). | Yes, on Overview, for the current month |
+| What did one agent use? | Tokens, not dollars: on the Usage page, group by agent | Dollars per run: filter Runs by agent |
+| What did one run cost? | Yes, on the [Sessions page](https://platform.claude.com/docs/en/managed-agents/session-observability) | Yes, and it is the same number: we read it from Managed Agents |
+| Can a team's spend be capped? | A monthly limit per workspace. In the default workspace it might not count Managed Agents sessions. | A monthly budget per team, in [`config/policy.yaml`](config/policy.yaml). A run is refused when nothing is left. |
+| Does it cover all our Claude spend? | Yes | No, only runs started through this registry |
+
+**Do API keys work as team labels?** Not reliably for Managed Agents. Keys have names, and the Usage page can filter tokens by key. But some Managed Agents usage, such as sessions started with a workspace key, is [recorded with no API key](https://platform.claude.com/docs/en/managed-agents/session-observability).
+
+**Can we get dollars per agent from Anthropic?** Yes, from the [Usage and Cost Analytics API](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api) (beta), which can group cost by agent, session, workspace or API key. Each agent here belongs to one team, so adding up a team's agents gives the team's total. It needs an admin credential, and data can be up to 24 hours late. This repo doesn't use it yet.
+
+**Which number is right?** For the bill, use the Console. The dashboard adds up list prices, before any discount your company has. Eval runs are left out of team budgets because they have their own pool.
+
 ## Where things are
 
 ```
