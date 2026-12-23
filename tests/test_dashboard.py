@@ -38,6 +38,17 @@ def test_pages_render(platform):
     assert summary["summary"]["tool_calls"] == 2
 
 
+def test_picking_a_filter_applies_it(platform):
+    _seed(platform)
+    c = TestClient(create_app(platform))
+    page = c.get("/ui/runs?team=data").text
+    assert page.count("onchange='this.form.submit()'") == 5  # no separate click needed
+    assert "<option value='data' selected>" in page and "1 of 2 runs" in page
+    assert "all statuses" in page
+    nothing = c.get("/ui/runs?team=data&agent=experiment-readout").text
+    assert "No runs match these filters." in nothing and "No runs yet." not in nothing
+
+
 def test_refusals_page_and_audit_api(platform):
     c = TestClient(create_app(platform))
     bad = (ROOT / "examples/rejected-agent.yaml").read_text()
