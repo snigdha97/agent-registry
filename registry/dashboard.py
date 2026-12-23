@@ -264,9 +264,9 @@ def page(title: str, active: str, body: str) -> str:
             f"</div></header><main class=wrap>{body}</main></body></html>")
 
 
-def runs_table(runs: list[dict], show_purpose: bool = True) -> str:
+def runs_table(runs: list[dict], show_purpose: bool = True, empty: str = "No runs yet.") -> str:
     if not runs:
-        return "<p class=muted>No runs yet.</p>"
+        return f"<p class=muted>{empty}</p>"
     rows = []
     for r in runs:
         tools = num(r["tool_calls"]) + (f" <span class=fail>({r['tool_errors']} err)</span>" if r["tool_errors"] else "")
@@ -285,9 +285,9 @@ def runs_table(runs: list[dict], show_purpose: bool = True) -> str:
             "<th class=n>Tool calls</th><th>Started (UTC)</th></tr>" + "".join(rows) + "</table>")
 
 
-def runtime_table(stats: list[dict]) -> str:
+def runtime_table(stats: list[dict], empty: str = "No runs yet.") -> str:
     if not stats:
-        return "<p class=muted>No runs yet.</p>"
+        return f"<p class=muted>{empty}</p>"
     rows = "".join(
         f"<tr><td>{runtime_chip(s['runtime'])} <span class=muted>{e(runtime_label(s['runtime']))}</span></td>"
         f"<td class=n>{s['runs']}</td>"
@@ -367,21 +367,26 @@ def runs_page(sources: RunSources, runtime: str = "", team: str = "", agent: str
     every = sources.runs()
     runs = sources.runs(runtime=runtime, team=team, agent=agent, purpose=purpose, status=status)
 
-    def select(name: str, current: str, values) -> str:
+    # Picking an option applies it straight away; the button is only for browsers without JavaScript.
+    def select(name: str, current: str, values, plural: str = "") -> str:
         opts = "".join(f"<option value='{e(v)}' {'selected' if v == current else ''}>{e(v)}</option>"
                        for v in sorted({v for v in values if v}))
-        return f"<select name={name}><option value=''>all {name}s</option>{opts}</select>"
+        return (f"<select name={name} onchange='this.form.submit()'>"
+                f"<option value=''>all {plural or name + 's'}</option>{opts}</select>")
 
     filters = ("<form class=filters method=get>"
                + select("runtime", runtime, (r["runtime"] for r in every))
                + select("team", team, (r["team"] for r in every))
                + select("agent", agent, (r["agent"] for r in every))
                + select("purpose", purpose, (r["purpose"] for r in every))
-               + select("status", status, (r["status"] for r in every))
-               + "<button>Filter</button></form>")
+               + select("status", status, (r["status"] for r in every), "statuses")
+               + "<noscript><button>Filter</button></noscript></form>"
+               # After the Back button, show the filters this page was built with, not the last pick.
+               "<script>addEventListener('pageshow',()=>document.querySelector('form.filters').reset())</script>")
+    empty = "No runs match these filters." if every else "No runs yet."
     body = (f"<h1>Runs</h1><p class=sub>{len(runs)} of {len(every)} runs. Eval runs are tagged "
-            f"<span class=tag>eval</span>.</p>{filters}<h2>By runtime</h2>{runtime_table(runtime_stats(runs))}"
-            f"<h2>Runs</h2>{runs_table(runs)}")
+            f"<span class=tag>eval</span>.</p>{filters}<h2>By runtime</h2>{runtime_table(runtime_stats(runs), empty)}"
+            f"<h2>Runs</h2>{runs_table(runs, empty=empty)}")
     return page("Runs", "/ui/runs", body)
 
 
