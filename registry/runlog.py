@@ -69,6 +69,23 @@ def tool_calls(events: list[dict]) -> list[dict]:
     return calls
 
 
+def output_file(events: list[dict]) -> str | None:
+    """The finished file the agent saved in /mnt/session/outputs/, rebuilt from
+    its write and edit calls. None if it didn't use them."""
+    failed = {e.get("tool_use_id") for e in events if e.get("type") == "agent.tool_result" and e.get("is_error")}
+    text = None
+    for e in events:
+        call = e.get("input") or {}
+        if (e.get("type") != "agent.tool_use" or e.get("id") in failed
+                or not str(call.get("file_path", "")).startswith("/mnt/session/outputs/")):
+            continue
+        if e.get("name") == "write":
+            text = call.get("content")
+        elif e.get("name") == "edit" and text is not None:
+            text = text.replace(call.get("old_string", ""), call.get("new_string", ""), 1)
+    return text
+
+
 def grader_verdicts(events: list[dict]) -> list[dict]:
     """What Managed Agents' built-in grader said about each draft, in order.
     Empty for runs without an outcome."""

@@ -238,28 +238,16 @@ class Platform:
         # Evals score the agent's first try, so they run without the grader loop.
         outcome = None if run["purpose"] == "eval" else self._spec(run).outcome
         texts: list[str] = []
-        rejected: list[str] = []  # the last draft the grader sent back
-        graded = False  # True once the grader has given its final verdict on a draft
         started = time.monotonic()
         first_action: list[int] = []
 
         def on_event(event: dict) -> None:
-            nonlocal graded
             self.store.append_event(run_id, event)
             etype = event.get("type", "")
             if not first_action and etype.startswith("agent."):
                 first_action.append(int((time.monotonic() - started) * 1000))
-            if etype == "agent.message" and not graded:
+            if etype == "agent.message":
                 texts.extend(b.get("text", "") for b in event.get("content", []) if b.get("type") == "text")
-            if etype == "span.outcome_evaluation_end":
-                if event.get("result") == "needs_revision":
-                    # A new draft follows; keep this one only in case it never arrives.
-                    rejected[:] = texts
-                    texts.clear()
-                else:
-                    # Final verdict. The agent may still sign off ("the grader
-                    # was happy"), which is not part of the answer.
-                    graded = bool(texts)
             if (etype in ("agent.tool_use", "agent.mcp_tool_use", "agent.custom_tool_use")
                     and event.get("evaluated_permission") in ("deny", "ask")):
                 self.store.log_decision(
@@ -279,9 +267,14 @@ class Platform:
             cost, _usage = self.backend.session_cost(session_id)
             status = "budget_reached" if stop_reason == "budget_reached" else (
                 "completed" if stop_reason == "end_turn" else "failed")
+            output = "\n".join(texts)
+            if outcome is not None:
+                # The grader judged the file, so the file is the answer. Around
+                # it the agent also says things like "I've revised the summary".
+                output = runlog.output_file([e["payload"] for e in self.store.list_events(run_id)]) or output
             self.store.update_run(
                 run_id, status=status, stop_reason=stop_reason, cost_cents=cost,
-                output="\n".join(texts or rejected).strip() or None, finished_at=now_iso(),
+                output=output.strip() or None, finished_at=now_iso(),
                 **self._run_metrics(run_id, started, first_action),
             )
         except Exception as exc:
